@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/jinlin-teck/StrmTool-Jellyfin/main/thumb.png",
     "versions": [
       {
+        "version": "2.6.4.0",
+        "changelog": "Release v2.6.4",
+        "targetAbi": "12.1.0.0",
+        "sourceUrl": "https://github.com/SaltedDCat/StrmTool-Jellyfin/releases/download/v2.6.4/StrmTool_2.6.4.0.zip",
+        "checksum": "fab5781ba6f61b5da3a797ce9ae11a02",
+        "timestamp": "2026-12-10T22:41:28Z"
+      },
+      {
         "version": "2.6.3.0",
         "changelog": "Release v2.6.3",
         "targetAbi": "12.1.0.0",
