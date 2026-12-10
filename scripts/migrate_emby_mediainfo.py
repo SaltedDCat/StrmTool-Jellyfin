@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-将 Emby 版 StrmTool 生成的 `*-mediainfo.json` 批量就地迁移为 Jellyfin 版 `*.strmtool.json`。
+将 Emby 版 StrmTool 生成的 `*-mediainfo.json` 批量就地迁移为 Jellyfin 版 `*.strmtool-json`。
 
 特性：
-1. 默认在对应 `.strm` 同目录生成 `{basename}.strmtool.json`，不修改、不删除原 `*-mediainfo.json`。
+1. 默认在对应 `.strm` 同目录生成 `{basename}.strmtool-json`，不修改、不删除原 `*-mediainfo.json`。
 2. 自动读取同目录 `.strm` 计算 SHA256 内容指纹 (`strmContentHash`)，满足 Jellyfin 版缓存校验。
 3. 自动完成 Emby -> Jellyfin MediaStream 结构映射：
    - 字符串/数值枚举 `Type` / `DeliveryMethod` 转为 Jellyfin 整数枚举（两套枚举编号不同）；
@@ -16,7 +16,7 @@
 4. 默认同时转换影视与纯音频文件；纯音频会迁移 Emby `AudioMetadata` 中
    Jellyfin 插件缓存支持的核心音乐标签字段（`--skip-audio` 可显式排除纯音频）。
    保留 `--include-audio` 作为兼容参数（与 `--skip-audio` 互斥）。
-5. 默认跳过已存在的 `.strmtool.json`（可通过 `--overwrite` 覆盖）。
+5. 默认跳过已存在的 `.strmtool-json`（可通过 `--overwrite` 覆盖）。
 6. 支持 `--dry-run` 预览与 `--output-dir` 隔离输出（用于无污染测试）。
 """
 
@@ -38,7 +38,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 EMBY_SUFFIX = "-mediainfo.json"
-JELLYFIN_SUFFIX = ".strmtool.json"
+JELLYFIN_SUFFIX = ".strmtool-json"
+LEGACY_JELLYFIN_SUFFIX = ".strmtool.json"
 STRM_EXT = ".strm"
 
 STREAM_TYPE_MAP: dict[str, int] = {
@@ -721,8 +722,11 @@ def process_mediainfo_file(
 
     target_json_path = get_target_path(source_json_path, root_dir, output_dir)
 
-    if not overwrite and os.path.exists(target_json_path):
-        return ConvertResult("skipped_existing", source_json_path, target_json_path)
+    if not overwrite:
+        legacy_path = target_json_path[:-len(JELLYFIN_SUFFIX)] + LEGACY_JELLYFIN_SUFFIX
+        for existing in (target_json_path, legacy_path):
+            if os.path.exists(existing):
+                return ConvertResult("skipped_existing", source_json_path, existing)
 
     if not os.path.isfile(strm_path):
         return ConvertResult("error", source_json_path, target_json_path, "corresponding .strm file not found")
@@ -838,7 +842,7 @@ def print_audio_tag_notices(stats: dict[str, dict[str, Any]]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="将 Emby 版 *-mediainfo.json 就地迁移为 Jellyfin 版 *.strmtool.json"
+        description="将 Emby 版 *-mediainfo.json 就地迁移为 Jellyfin 版 *.strmtool-json"
     )
     parser.add_argument(
         "paths",
@@ -853,7 +857,7 @@ def main() -> int:
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="覆盖已存在的 *.strmtool.json（默认跳过已存在文件）",
+        help="覆盖已存在的 *.strmtool-json（默认跳过已存在文件）",
     )
     audio_group = parser.add_mutually_exclusive_group()
     audio_group.add_argument(

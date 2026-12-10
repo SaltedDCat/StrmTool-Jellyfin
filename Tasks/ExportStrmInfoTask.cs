@@ -29,7 +29,7 @@ namespace StrmTool
 
         public override string Key => "StrmToolExportTask";
         public override string Name => Plugin.Instance?.GetLocalizedString("StrmTool.ExportTaskName") ?? "Export Strm Media Info Cache";
-        public override string Description => Plugin.Instance?.GetLocalizedString("StrmTool.ExportTaskDescription") ?? "Exports existing media info of strm files into local .strmtool.json cache files without remote probing";
+        public override string Description => Plugin.Instance?.GetLocalizedString("StrmTool.ExportTaskDescription") ?? "Exports existing media info of strm files into local .strmtool-json cache files without remote probing";
 
         public override async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
         {

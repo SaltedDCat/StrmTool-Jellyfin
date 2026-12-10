@@ -1,13 +1,13 @@
 # Emby 到 Jellyfin 媒体信息缓存迁移脚本
 
-`migrate_emby_mediainfo.py` 用于将 Emby 分支 StrmTool 生成的 `*-mediainfo.json` 文件批量就地转换为本分支（Jellyfin 版）使用的 `*.strmtool.json` 缓存文件，从而在迁移至 Jellyfin 时直接复用已有媒体技术信息，省去重新发起远程 FFprobe 探测。
+`migrate_emby_mediainfo.py` 用于将 Emby 分支 StrmTool 生成的 `*-mediainfo.json` 文件批量就地转换为本分支（Jellyfin 版）使用的 `*.strmtool-json` 缓存文件，从而在迁移至 Jellyfin 时直接复用已有媒体技术信息，省去重新发起远程 FFprobe 探测。
 
 ---
 
 ## 功能特性
 
 1. **同目录就地转换（无损源数据）**
-   - 递归扫描指定目录下的 `{basename}-mediainfo.json` 与同目录同名 `{basename}.strm`，在同目录生成 `{basename}.strmtool.json`。
+   - 递归扫描指定目录下的 `{basename}-mediainfo.json` 与同目录同名 `{basename}.strm`，在同目录生成 `{basename}.strmtool-json`。
    - **只读不改**原 `*-mediainfo.json` 与 `*.strm` 文件。
    - 采用同目录临时文件原子发布：默认使用硬链接保证目标已存在时绝不覆盖；指定 `--overwrite` 时使用 `os.replace`。
    - 多个输入映射到同一输出文件时，在写入前报错退出（包括 `--overwrite` / `--dry-run`）；重复的源文件与目标组合自动去重。
@@ -39,7 +39,7 @@
      `audioTagsProbed` 严格保留源布尔值：缺失、`null` 或类型错误时不写入，不会因为标签看起来完整而伪造 `true`。
      艺术家 / 专辑艺术家 / 流派数组逐项去空白、去空项并去重，不按 `/`、`;` 等分隔符二次拆分名称。
    - 电影与 MV 即使带有 `AudioMetadata` 也不会写入音乐标签。
-   - 默认跳过已存在 `*.strmtool.json` 的条目，不覆盖已有缓存（可通过 `--overwrite` 强制覆盖）。
+   - 默认跳过输出目录中已有 `*.strmtool-json` 或旧版 `*.strmtool.json` 的条目，不覆盖已有缓存（可通过 `--overwrite` 强制覆盖）。
    - 旧备份缺少 `AudioMetadata` 时仍迁移技术流与歌词路径；个别非法标签字段会被忽略并汇总提示，不影响其余字段或其他文件。
 
 ---
@@ -57,8 +57,8 @@ usage: migrate_emby_mediainfo.py [-h] [--output-dir OUTPUT_DIR] [--overwrite]
 | :--- | :--- |
 | `paths` | 必填，支持传入一个或多个目录路径（递归扫描）或单个 `*-mediainfo.json` 文件路径 |
 | `--dry-run` | 仅扫描、校验并输出转换统计结果，**不写入任何文件** |
-| `--output-dir DIR` | 将生成的 `*.strmtool.json` 按相对目录结构输出到指定目录，不写入源目录（用于隔离测试） |
-| `--overwrite` | 覆盖已存在的 `*.strmtool.json`（默认跳过已存在文件） |
+| `--output-dir DIR` | 将生成的 `*.strmtool-json` 按相对目录结构输出到指定目录，不写入源目录（用于隔离测试） |
+| `--overwrite` | 覆盖已存在的 `*.strmtool-json`（默认跳过已存在文件） |
 | `--skip-audio` | 跳过纯音频文件，仅转换影视条目 |
 | `--include-audio` | 兼容参数：转换纯音频（现在为默认行为，与 `--skip-audio` 互斥） |
 | `--workers N` | 并发工作线程数（默认 `8`，上限 `64`） |
@@ -116,7 +116,7 @@ python3 scripts/migrate_emby_mediainfo.py --overwrite "/opt/appdata/emby/strm/NA
 
 1. 确保插件设置中已开启 **「启用媒体信息缓存」**（`EnableMediaInfoCache = true`）。
 2. 进入 Jellyfin **控制台 → 计划任务 → StrmTool**：
-   - 执行 **「从缓存恢复 STRM 媒体信息」**（纯本地批量读取 `.strmtool.json` 写入 Jellyfin 数据库，不访问远程媒体源）；
+   - 执行 **「从缓存恢复 STRM 媒体信息」**（纯本地批量读取 `.strmtool-json` 写入 Jellyfin 数据库，不访问远程媒体源）；
    - 或直接执行 **「提取 STRM 媒体信息」**（有完整缓存的条目会命中本地缓存并跳过远程探测）。
 3. 缓存中带 `audioTagsProbed: true` 的音乐条目会直接恢复标题、专辑、艺术家、轨号、碟号、年份、流派与歌词标志；
    未带可信已探测标记或仍缺少专辑/艺术家等元数据的条目，插件仍可能按既有策略补一次探测。迁移脚本无法保证所有音乐场景绝不探测。
@@ -128,10 +128,10 @@ python3 scripts/migrate_emby_mediainfo.py --overwrite "/opt/appdata/emby/strm/NA
 
 - **文件系统要求**：默认不覆盖模式需要目标文件系统支持硬链接；不支持时该文件会报错且不生成半成品，不会自动降级为可能覆盖已有缓存的写入方式。
 - **批次错误**：单文件读取、转换或写入失败会计入错误并继续处理其他文件；存在错误时退出码为 `1`。
-- **章节信息 (`Chapters`)**：Emby 的 `-mediainfo.json` 中包含章节时间点，而本分支 `.strmtool.json` 仅缓存媒体流与条目元数据（不缓存章节），转换时会忽略 `Chapters` 字段。
+- **章节信息 (`Chapters`)**：Emby 的 `-mediainfo.json` 中包含章节时间点，而本分支 `.strmtool-json` 仅缓存媒体流与条目元数据（不缓存章节），转换时会忽略 `Chapters` 字段。
 - **非全量音乐迁移边界**：只迁移上述插件缓存格式支持的核心标签。以下内容**不会**迁移：`SortName`、`Composers`、精确 `PremiereDate`、`ProviderIds`、封面图片内容、内嵌歌词文本、章节，以及首个 `MediaSource` 之外的多媒体源。脚本也不会生成插件不消费的额外字段。
 - **艺术家名拆分差异**：脚本保存 `artists` / `albumArtists` 时不按分隔符拆分；但 Jellyfin 插件恢复阶段现有逻辑仍会按 `/`、`;` 等分隔符拆分，本次不改变。不要假设脚本保存的数组在恢复后一定原样保留。
-- **旧缓存与探测**：默认跳过已存在的 `*.strmtool.json`，不会自动升级旧缓存。以前迁移过但不含音乐标签的缓存需按示例 6 显式 `--overwrite` 重新生成。`AudioTagsProbed` 为 `false` / 缺失 / 非法时，脚本会保留技术流并给出汇总提示，但不会伪造 `true`；Jellyfin 是否再次探测仍取决于条目缺失的专辑/艺术家等元数据。
+- **旧缓存与探测**：默认跳过已存在的 `*.strmtool-json`，不会自动升级旧缓存。以前迁移过但不含音乐标签的缓存需按示例 6 显式 `--overwrite` 重新生成。`AudioTagsProbed` 为 `false` / 缺失 / 非法时，脚本会保留技术流并给出汇总提示，但不会伪造 `true`；Jellyfin 是否再次探测仍取决于条目缺失的专辑/艺术家等元数据。
 - **目录回退**：文件名与标准目录结构（专辑艺术家/专辑/歌曲）的推断仍由插件 `Services/AudioMetadataHelper.cs` 负责，脚本不实现第二套推断逻辑。
 
 ## 回归测试

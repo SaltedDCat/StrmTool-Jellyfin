@@ -18,11 +18,40 @@ namespace StrmTool.Tests
         private readonly string _directory = Path.Combine(Path.GetTempPath(), "strmtool-tests-" + Guid.NewGuid().ToString("N"));
         private readonly MediaInfoCache _cache = new MediaInfoCache(NullLogger.Instance);
         private string StrmPath => Path.Combine(_directory, "movie.strm");
-        private string CachePath => Path.Combine(_directory, "movie.strmtool.json");
+        private string CachePath => Path.Combine(_directory, "movie.strmtool-json");
 
         public MediaInfoCacheTests()
         {
             Directory.CreateDirectory(_directory);
+        }
+
+        [Fact]
+        public async Task LegacyCacheIsReadableAndNewWritesTakePrecedence()
+        {
+            await SaveOriginalAsync();
+            var legacyPath = Path.Combine(_directory, "movie.strmtool.json");
+            File.Move(CachePath, legacyPath);
+
+            Assert.True(_cache.HasCacheFile(StrmPath));
+            Assert.True(ReadCache(streamsOnly: true, verifyContentHash: true));
+            Assert.False(await _cache.SaveFullCacheAsync(StrmPath, Streams("hevc"), CacheMeta(200, 2000, "mp4"), onlyIfMissing: true));
+            Assert.False(File.Exists(CachePath));
+
+            Assert.True(await _cache.SaveFullCacheAsync(StrmPath, Streams("hevc"), CacheMeta(200, 2000, "mp4")));
+            Assert.True(File.Exists(CachePath));
+            Assert.True(File.Exists(legacyPath));
+            Assert.True(_cache.TryGetFullCache(StrmPath, out var cache));
+            Assert.Equal(200, cache.Size);
+        }
+
+        [Fact]
+        public void InvalidLegacyCacheIsQuarantinedUnderItsOriginalName()
+        {
+            var legacyPath = Path.Combine(_directory, "movie.strmtool.json");
+            File.WriteAllText(legacyPath, "{}");
+            Assert.False(_cache.TryGetFullCache(StrmPath, out _));
+            Assert.True(File.Exists(legacyPath + ".bak"));
+            Assert.False(_cache.HasCacheFile(StrmPath));
         }
 
         [Theory]

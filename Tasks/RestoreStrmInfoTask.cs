@@ -30,7 +30,7 @@ namespace StrmTool
 
         public override string Key => "StrmToolRestoreTask";
         public override string Name => Plugin.Instance?.GetLocalizedString("StrmTool.RestoreTaskName") ?? "Restore Strm Media Info from Cache";
-        public override string Description => Plugin.Instance?.GetLocalizedString("StrmTool.RestoreTaskDescription") ?? "Restores media streams and metadata for strm files from valid .strmtool.json cache files without remote probing";
+        public override string Description => Plugin.Instance?.GetLocalizedString("StrmTool.RestoreTaskDescription") ?? "Restores media streams and metadata for strm files from valid .strmtool-json cache files without remote probing";
 
         public override async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
         {

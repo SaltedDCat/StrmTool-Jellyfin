@@ -11,7 +11,7 @@ using MediaBrowser.Model.Entities;
 namespace StrmTool
 {
     /// <summary>
-    /// 缓存数据结构（.strmtool.json 的序列化模型，同时作为保存缓存时的元数据载荷）。
+    /// 缓存数据结构（.strmtool-json 的序列化模型，同时作为保存缓存时的元数据载荷）。
     /// </summary>
     public class MediaInfoCacheData
     {

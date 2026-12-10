@@ -118,7 +118,7 @@ namespace StrmTool.Tests
                 File.WriteAllText(item.Path, "https://example.invalid/a.mkv");
                 var cache = new MediaInfoCache(NullLogger.Instance);
                 Assert.True(await cache.SaveFullCacheAsync(item.Path, ((IHasMediaSources)item).GetMediaStreams(), CacheMeta(100, 1000, "mkv")));
-                var cachePath = Path.Combine(directory, "movie.strmtool.json");
+                var cachePath = Path.Combine(directory, "movie.strmtool-json");
                 string original = File.ReadAllText(cachePath);
                 if (changeSource)
                     File.WriteAllText(item.Path, "https://example.invalid/b.mkv");
@@ -143,7 +143,7 @@ namespace StrmTool.Tests
             {
                 var item = new LibraryVideo { Id = Guid.NewGuid(), Path = Path.Combine(directory, "movie.strm") };
                 File.WriteAllText(item.Path, "https://example.invalid/a.mkv");
-                Directory.CreateDirectory(Path.Combine(directory, "movie.strmtool.json"));
+                Directory.CreateDirectory(Path.Combine(directory, "movie.strmtool-json"));
                 var task = CreateExportTask(item);
                 var service = new StrmMediaInfoService(null, null, null, NullLogger.Instance);
                 var method = typeof(ExportStrmInfoTask).GetMethod("ExportSingleItemAsync", BindingFlags.Instance | BindingFlags.NonPublic);
