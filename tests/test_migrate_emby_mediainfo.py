@@ -304,7 +304,7 @@ class MigrationTests(unittest.TestCase):
 
     def test_audio_is_included_by_default_and_skip_audio_excludes_it(self):
         source = self.audio_source(audio_metadata={"AudioTagsProbed": True, "Title": "歌"})
-        target = source.with_name("song.strmtool.json")
+        target = source.with_name("song.strmtool-json")
         result = self.cli(source, "--dry-run")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("跳过纯音频: 0", result.stdout)
@@ -340,7 +340,7 @@ class MigrationTests(unittest.TestCase):
         source = self.audio_source()
         result = self.cli(source)
         self.assertEqual(0, result.returncode, result.stderr)
-        target = source.with_name("song.strmtool.json")
+        target = source.with_name("song.strmtool-json")
         payload = json.loads(target.read_text(encoding="utf-8"))
         self.assertEqual([0], [stream["Type"] for stream in payload["mediaStreams"]])
         self.assertNotIn("audioTagsProbed", payload)
@@ -359,8 +359,8 @@ class MigrationTests(unittest.TestCase):
             audio_metadata={"AudioTagsProbed": "true", "Title": 5, "Album": "可用专辑"})
         result = self.cli(self.root)
         self.assertEqual(0, result.returncode, result.stderr)
-        good_payload = json.loads(good.with_name("good-song.strmtool.json").read_text(encoding="utf-8"))
-        bad_payload = json.loads(bad.with_name("bad-song.strmtool.json").read_text(encoding="utf-8"))
+        good_payload = json.loads(good.with_name("good-song.strmtool-json").read_text(encoding="utf-8"))
+        bad_payload = json.loads(bad.with_name("bad-song.strmtool-json").read_text(encoding="utf-8"))
         self.assertEqual("好歌", good_payload["title"])
         self.assertIs(True, good_payload["audioTagsProbed"])
         self.assertNotIn("title", bad_payload)
@@ -392,9 +392,9 @@ class MigrationTests(unittest.TestCase):
         self.assertIn("已忽略无效字段", result.stderr)
 
         first_payload = json.loads(
-            first.with_name("huge-track.strmtool.json").read_text(encoding="utf-8"))
+            first.with_name("huge-track.strmtool-json").read_text(encoding="utf-8"))
         second_payload = json.loads(
-            second.with_name("huge-year.strmtool.json").read_text(encoding="utf-8"))
+            second.with_name("huge-year.strmtool-json").read_text(encoding="utf-8"))
         self.assertEqual("可用专辑", first_payload["album"])
         self.assertEqual(2010, first_payload["productionYear"])
         self.assertNotIn("trackNumber", first_payload)
@@ -470,7 +470,7 @@ class MigrationTests(unittest.TestCase):
     def test_existing_audio_cache_requires_explicit_overwrite(self):
         source = self.audio_source(
             audio_metadata={"AudioTagsProbed": True, "Title": "新标题"})
-        target = source.with_name("song.strmtool.json")
+        target = source.with_name("song.strmtool-json")
         target.write_text('{"legacy": true}', encoding="utf-8")
         result = self.cli(source)
         self.assertEqual(0, result.returncode, result.stderr)
@@ -493,7 +493,7 @@ class MigrationTests(unittest.TestCase):
         result = self.cli(self.root, "--output-dir", out)
         self.assertEqual(0, result.returncode, result.stderr)
         produced = sorted(path.relative_to(out).as_posix() for path in out.rglob("*") if path.is_file())
-        self.assertEqual(["music/song.strmtool.json"], produced)
+        self.assertEqual(["music/song.strmtool-json"], produced)
         for path, content in originals.items():
             self.assertEqual(content, path.read_bytes(), path.name)
 
@@ -510,7 +510,7 @@ class MigrationTests(unittest.TestCase):
         result = self.cli(source, "--dry-run")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("音频标签提示", result.stderr)
-        self.assertFalse(source.with_name("song.strmtool.json").exists())
+        self.assertFalse(source.with_name("song.strmtool-json").exists())
 
     def test_bom_hashes(self):
         target = "https://example.com/电影"
@@ -558,9 +558,20 @@ class MigrationTests(unittest.TestCase):
         M["write_json_atomically"](target, {"value": 3}, overwrite=True)
         self.assertEqual({"value": 3}, json.loads(Path(target).read_text()))
 
+    def test_legacy_output_is_preserved_and_overwrite_uses_new_name(self):
+        source = self.source()
+        legacy = source.with_name("movie.strmtool.json")
+        target = source.with_name("movie.strmtool-json")
+        legacy.write_text("original")
+        self.assertEqual(0, self.cli(source).returncode)
+        self.assertFalse(target.exists())
+        self.assertEqual(0, self.cli(source, "--overwrite").returncode)
+        self.assertTrue(json.loads(target.read_text())["isValid"])
+        self.assertEqual("original", legacy.read_text())
+
     def test_existing_cache_and_dry_run(self):
         source = self.source()
-        target = source.parent / "movie.strmtool.json"
+        target = source.parent / "movie.strmtool-json"
         self.assertEqual(0, self.cli(source, "--dry-run").returncode)
         self.assertFalse(target.exists())
         target.write_text("original")
@@ -576,7 +587,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(1, result.returncode)
         self.assertIn("错误: 2", result.stdout)
         self.assertNotIn("Traceback", result.stderr)
-        self.assertTrue(good.with_name("good.strmtool.json").exists())
+        self.assertTrue(good.with_name("good.strmtool-json").exists())
 
     def test_unsupported_hard_links_fail_without_partial_output(self):
         target = self.root / "cache.json"
@@ -680,7 +691,7 @@ class Program {
         result = self.cli(legacy_source)
         self.assertEqual(0, result.returncode, result.stderr)
         legacy_payload = json.loads(
-            legacy_source.with_name("old-song.strmtool.json").read_text(encoding="utf-8"))
+            legacy_source.with_name("old-song.strmtool-json").read_text(encoding="utf-8"))
         self.assertNotIn("audioTagsProbed", legacy_payload)
 
         project = self.root / "CheckMusic.csproj"

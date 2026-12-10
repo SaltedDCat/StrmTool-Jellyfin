@@ -19,7 +19,7 @@
   "StrmTool.LblEnableAutoExtract": "自动提取新入库 strm 文件的媒体信息",
   "StrmTool.DescEnableAutoExtract": "启用后，新增的 strm 文件会自动在后台执行媒体信息提取，无需手动运行计划任务",
   "StrmTool.LblEnableMediaInfoCache": "启用媒体信息本地缓存",
-  "StrmTool.DescEnableMediaInfoCache": "提取的媒体信息将缓存为同目录下 .strmtool.json 文件，下次探测秒级复用，极大降低远程探测开销",
+  "StrmTool.DescEnableMediaInfoCache": "提取的媒体信息将缓存为同目录下 .strmtool-json 文件，下次探测秒级复用，极大降低远程探测开销",
   "StrmTool.LblVerifyStrmContentHash": "校验 STRM 内容指纹",
   "StrmTool.DescVerifyStrmContentHash": "启用时，链接变化会使旧缓存失效并重新探测。仅在路径迁移且确认媒体未变时关闭；读取不会改写缓存指纹，重新启用后缺失或不匹配的指纹仍会导致缓存失效。",
   "StrmTool.LblRefreshDelay": "提取延迟间隔",
@@ -38,13 +38,13 @@
   "StrmTool.LblForceRefreshIgnoreExisting": "无视是否已有媒体流",
   "StrmTool.DescForceRefreshIgnoreExisting": "即使 Jellyfin 库中已记录媒体流信息，仍执行刷新（可命中本地缓存）",
   "StrmTool.LblForceRefreshIgnoreCache": "无视缓存强制远端探测",
-  "StrmTool.DescForceRefreshIgnoreCache": "忽略已有的 .strmtool.json 缓存文件，直接发起远端网络连接重新探测流信息",
+  "StrmTool.DescForceRefreshIgnoreCache": "忽略已有的 .strmtool-json 缓存文件，直接发起远端网络连接重新探测流信息",
   "StrmTool.LblMetadataRestoreTimeout": "元数据恢复超时限制",
   "StrmTool.DescMetadataRestoreTimeout": "当 strm 文件大小被更新重置时，等待元数据恢复的最大超时时间（1-30 分钟）",
   "StrmTool.UnitMs": "毫秒",
   "StrmTool.UnitMinutes": "分钟",
   "StrmTool.ExportTaskName": "导出Strm媒体信息缓存",
-  "StrmTool.ExportTaskDescription": "将库中已有的 strm 媒体信息批量导出为本地 .strmtool.json 缓存文件，无需远程探测。",
+  "StrmTool.ExportTaskDescription": "将库中已有的 strm 媒体信息批量导出为本地 .strmtool-json 缓存文件，无需远程探测。",
   "StrmTool.RestoreTaskName": "从缓存恢复Strm媒体信息",
-  "StrmTool.RestoreTaskDescription": "从有效的 .strmtool.json 缓存文件批量恢复 strm 的媒体流与元数据，无需远程探测。"
+  "StrmTool.RestoreTaskDescription": "从有效的 .strmtool-json 缓存文件批量恢复 strm 的媒体流与元数据，无需远程探测。"
 }

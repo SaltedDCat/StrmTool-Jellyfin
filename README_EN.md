@@ -19,13 +19,13 @@
 - **Non-Intrusive to Metadata**: Only probes technical media streams and specs — **never overwrites** scraped metadata such as titles, overviews, cast, or artwork.
 
 ### 2. 💾 Smart Local Caching & Content Fingerprinting
-- **Sidecar Cache Files**: Automatically saves extracted technical info to `{filename}.strmtool.json` alongside each `.strm` file. Subsequent scans or library rebuilds import directly from local cache in milliseconds, avoiding repeated remote probes and cloud drive rate limits.
+- **Sidecar Cache Files**: Automatically saves extracted technical info to `{filename}.strmtool-json` alongside each `.strm` file. Subsequent scans or library rebuilds import directly from local cache in milliseconds, avoiding repeated remote probes and cloud drive rate limits. New builds read existing `.strmtool.json` caches written by v2.6.4 and earlier. If both names exist, the plugin uses `.strmtool-json`.
 - **STRM Content Fingerprint Validation**: Computes and verifies a SHA256 fingerprint of the `.strm` content by default. When the URL inside a `.strm` file changes to a new media source, stale caches are automatically invalidated and re-probed.
-- **Automatic Corrupt Cache Isolation**: Corrupt or invalid `.strmtool.json` files are automatically renamed to `.bak` so they never block future extraction or export runs.
+- **Automatic Corrupt Cache Isolation**: Corrupt or invalid `.strmtool-json` files are automatically renamed to `.bak` so they never block future extraction or export runs.
 
 ### 3. 🛡️ Metadata Reset Protection & Auto-Recovery
 - **Fixes the "Tiny File Size" Issue**: When Jellyfin refreshes or plays a `.strm` item, it often resets the item's `Size` to the tiny size of the local `.strm` text file (under 1 KB) or drops resolution and bitrate fields.
-- **Seamless Background Recovery**: Listens for item update events and automatically restores file size, runtime, container, resolution, and bitrate from the local `.strmtool.json` cache whenever a reset is detected.
+- **Seamless Background Recovery**: Listens for item update events and automatically restores file size, runtime, container, resolution, and bitrate from the local `.strmtool-json` cache whenever a reset is detected.
 
 ### 4. 🎵 Direct STRM Music Playback, Tag Extraction & External Lyrics
 - **Fixes Native `.strm` Audio Playback**: Resolves Jellyfin's native limitation where `.strm` audio items fail to substitute `ShortcutPath`, allowing web browsers and clients to stream remote `.strm` music tracks directly.
@@ -51,7 +51,7 @@
      ```text
      https://raw.githubusercontent.com/SaltedDCat/StrmTool-Jellyfin/main/manifest.json
      ```
-3. Open the plugin **Catalog**, find **StrmTool** under the `General` category, and click **Install**.
+3. Open the plugin **Catalog**, find **StrmTool** ([catalog icon](https://raw.githubusercontent.com/SaltedDCat/StrmTool-Jellyfin/main/thumb.png)) under the `General` category, and click **Install**.
 4. **Restart the Jellyfin server** to activate the plugin.
 
 ### Method 2: Manual Installation
@@ -80,7 +80,7 @@ The plugin checks the initial target and stored shortcut before extraction or pl
 | Setting | Default | Description |
 | :--- | :---: | :--- |
 | **Automatically extract media info for new strm files** | Enabled | Automatically queues newly added `.strm` files for background media info extraction without running scheduled tasks manually. |
-| **Enable media info caching** | Enabled | Saves extracted media streams and technical metadata to `{filename}.strmtool.json` in the same folder for instant reuse. |
+| **Enable media info caching** | Enabled | Saves extracted media streams and technical metadata to `{filename}.strmtool-json` in the same folder for instant reuse. |
 | **Verify STRM content fingerprint** | Enabled | Invalidates the cache and re-probes when the URL inside a `.strm` file changes. Disable temporarily only when migrating NAS/cloud mount paths where the underlying media file is unchanged. |
 
 ### Performance & Concurrency
@@ -98,7 +98,7 @@ The plugin checks the initial target and stored shortcut before extraction or pl
 | Setting | Default | Description |
 | :--- | :---: | :--- |
 | **Ignore existing media streams** | Disabled | Refreshes all `.strm` items even if media stream info already exists in Jellyfin (valid local caches will still be used unless cache is also ignored). |
-| **Ignore cache and force remote probe** | Disabled | Bypasses local `.strmtool.json` cache files and probes remote servers directly (by default only applies to items missing media streams; enable both options to force re-probe the entire library). |
+| **Ignore cache and force remote probe** | Disabled | Bypasses local `.strmtool-json` cache files and probes remote servers directly (by default only applies to items missing media streams; enable both options to force re-probe the entire library). |
 
 ---
 
@@ -109,22 +109,22 @@ Navigate to **Jellyfin Dashboard → Scheduled Tasks** under the **`StrmTool`** 
 | Task Name | Remote Network Requests | Purpose & Behavior |
 | :--- | :---: | :--- |
 | **Extract Strm Media Info** | On-demand (Cache first) | **Primary Task**. Scans the library for `.strm` items missing media streams or with mismatched cache fingerprints. Imports from valid local cache in milliseconds, or probes the remote server and writes a new cache file. Recommended for a daily off-peak schedule. |
-| **Export Strm Media Info Cache** | **No** (100% Local) | **Initialize Caches**. Exports existing media streams and technical metadata from the Jellyfin database into `.strmtool.json` files for items that do not yet have a cache file. Never overwrites existing caches. |
-| **Restore Strm Media Info from Cache** | **No** (100% Local) | **Fast Recovery**. Batch-restores missing media streams, file size, resolution, runtime, bitrate, and local external lyrics from valid `.strmtool.json` cache files without any remote probing. |
+| **Export Strm Media Info Cache** | **No** (100% Local) | **Initialize Caches**. Exports existing media streams and technical metadata from the Jellyfin database into `.strmtool-json` files for items that do not yet have a cache file. Never overwrites existing caches. |
+| **Restore Strm Media Info from Cache** | **No** (100% Local) | **Fast Recovery**. Batch-restores missing media streams, file size, resolution, runtime, bitrate, and local external lyrics from valid `.strmtool-json` cache files without any remote probing. |
 
 ---
 
 ## 💡 Common Workflows
 
 ### 1. Fresh Setup & Daily Use
-Configure the allowed source domains first. Newly added `.strm` movies, shows, and music tracks will be extracted in the background and cached to `.strmtool.json`. If playback or library scans reset the file size, StrmTool automatically restores it in the background.
+Configure the allowed source domains first. Newly added `.strm` movies, shows, and music tracks will be extracted in the background and cached to `.strmtool-json`. If playback or library scans reset the file size, StrmTool automatically restores it in the background.
 
 ### 2. First-Time Setup on an Existing Library
-1. Run **Export Strm Media Info Cache** once to save already-probed library items into local `.strmtool.json` files (zero network requests).
+1. Run **Export Strm Media Info Cache** once to save already-probed library items into local `.strmtool-json` files (zero network requests).
 2. Run **Extract Strm Media Info** to probe and cache any remaining `.strm` items that still lack media info.
 
 ### 3. Rebuilding a Library or Migrating Mount Paths
-- **Same URLs / Paths**: Keep your `.strmtool.json` files alongside your `.strm` files. After scanning the library, run **Restore Strm Media Info from Cache** (or **Extract Strm Media Info**) to restore all media streams and specs locally in seconds.
+- **Same URLs / Paths**: Keep your `.strmtool-json` files alongside your `.strm` files. After scanning the library, run **Restore Strm Media Info from Cache** (or **Extract Strm Media Info**) to restore all media streams and specs locally in seconds.
 - **Changed Cloud Domain / Mount Path (Same Underlying Media Files)**:
   1. Disable **Verify STRM content fingerprint** in plugin settings and save.
   2. Run **Restore Strm Media Info from Cache** to reuse the existing caches without remote probing.

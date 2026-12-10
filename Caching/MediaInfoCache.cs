@@ -16,7 +16,8 @@ namespace StrmTool
     public class MediaInfoCache
     {
         private readonly ILogger _logger;
-        private const string CacheFileSuffix = ".strmtool.json";
+        private const string CacheFileSuffix = ".strmtool-json";
+        private const string LegacyCacheFileSuffix = ".strmtool.json";
         private const int MaxQuarantineBackups = 5;
 
         // 有界分片锁：所有实例共用，覆盖读取、隔离和写入的整个事务。
@@ -108,39 +109,16 @@ namespace StrmTool
         /// </summary>
         public bool HasCacheFile(string strmPath)
         {
-            if (string.IsNullOrWhiteSpace(strmPath))
-            {
-                return false;
-            }
-
-            var cachePath = GetCachePath(strmPath);
-            return !string.IsNullOrWhiteSpace(cachePath) && File.Exists(cachePath);
+            return FindExistingCachePath(GetCachePath(strmPath)) != null;
         }
 
-        /// <summary>
-        /// 验证缓存路径并返回（通用验证方法）
-        /// </summary>
-        private (bool valid, string cachePath) ValidateCachePath(string strmPath)
+        private static string FindExistingCachePath(string cachePath)
         {
-            if (string.IsNullOrWhiteSpace(strmPath))
-            {
-                _logger.LogDebug("Invalid strm path for cache lookup");
-                return (false, null);
-            }
+            if (cachePath == null || File.Exists(cachePath))
+                return cachePath;
 
-            var cachePath = GetCachePath(strmPath);
-            if (string.IsNullOrWhiteSpace(cachePath))
-            {
-                _logger.LogDebug("Failed to get cache path for: {Path}", strmPath);
-                return (false, null);
-            }
-
-            if (!File.Exists(cachePath))
-            {
-                return (false, null);
-            }
-
-            return (true, cachePath);
+            var legacyPath = Path.ChangeExtension(cachePath, LegacyCacheFileSuffix);
+            return File.Exists(legacyPath) ? legacyPath : null;
         }
 
         /// <summary>
@@ -167,9 +145,9 @@ namespace StrmTool
         /// <summary>
         /// 验证缓存数据是否有效
         /// </summary>
-        private bool ValidateCacheData(MediaInfoCacheData cache, string strmPath, bool requireMediaStreams = true, bool? verifyContentHash = null)
+        private bool ValidateCacheData(MediaInfoCacheData cache, string strmPath, string cachePath, bool requireMediaStreams, bool? verifyContentHash)
         {
-            if (!ValidateCacheStructure(cache, GetCachePath(strmPath), requireMediaStreams))
+            if (!ValidateCacheStructure(cache, cachePath, requireMediaStreams))
                 return false;
 
             bool shouldVerify = verifyContentHash ?? _verifyContentHashDefault();
@@ -441,7 +419,7 @@ namespace StrmTool
             try
             {
                 var (valid, cachePath) = ValidateSaveCache(strmPath);
-                if (!valid || (onlyIfMissing && File.Exists(cachePath)))
+                if (!valid || (onlyIfMissing && FindExistingCachePath(cachePath) != null))
                     return false;
 
                 var strmContentHash = GetStrmContentHash(strmPath);
@@ -537,15 +515,14 @@ namespace StrmTool
             string cachePath = null;
             try
             {
-                var validated = ValidateCachePath(strmPath);
-                cachePath = validated.cachePath;
-                if (!validated.valid)
+                cachePath = FindExistingCachePath(GetCachePath(strmPath));
+                if (cachePath == null)
                     return (false, null);
 
                 var json = await File.ReadAllTextAsync(cachePath, cancellationToken).ConfigureAwait(false);
                 var cache = JsonSerializer.Deserialize<MediaInfoCacheData>(json, JsonOptions);
 
-                if (!ValidateCacheData(cache, strmPath, requireMediaStreams, verifyContentHash))
+                if (!ValidateCacheData(cache, strmPath, cachePath, requireMediaStreams, verifyContentHash))
                     return (false, null);
 
                 RestoreSubtitlePaths(cache.MediaStreams, strmPath);
