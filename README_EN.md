@@ -4,7 +4,7 @@
 
 **StrmTool** is a `.strm` media enhancement plugin built for Jellyfin. By pre-extracting technical media information (video codec, resolution, HDR, audio tracks, subtitles, etc.), persisting local caches, protecting metadata from being reset, and enabling direct playback for `.strm` audio files, it dramatically improves library presentation and playback startup speed for cloud and remote media streams.
 
-> **Current Version**: `v2.6.2` (Targets **Jellyfin 12.1.0** / .NET 10; for Emby servers, see [StrmTool for Emby](https://github.com/jinlin-teck/StrmTool))
+> **Current Version**: `v2.6.3` (Targets **Jellyfin 12.1.0** / .NET 10; for Emby servers, see [StrmTool for Emby](https://github.com/jinlin-teck/StrmTool))
 >
 > **Recommended Companion**: Need to batch-generate `.strm` files from OpenList / Alist cloud drives? Check out my companion project [openlist-strm](https://github.com/jinlin-teck/openlist-strm) — a lightweight `.strm` generator service with WebUI that pairs seamlessly with this plugin.
 
@@ -40,7 +40,7 @@
 
 ## 📦 Installation
 
-> ⚠️ **Compatibility**: Version `v2.6.2` is built specifically for **Jellyfin 12.1.0** (.NET 10). Compatibility with Jellyfin 10.11.x or earlier versions is not supported. Please choose the plugin build matching your Jellyfin server version.
+> ⚠️ **Compatibility**: Version `v2.6.3` is built specifically for **Jellyfin 12.1.0** (.NET 10). Compatibility with Jellyfin 10.11.x or earlier versions is not supported. Please choose the plugin build matching your Jellyfin server version.
 
 ### Method 1: Install via Jellyfin Plugin Repository (Recommended, Supports Updates)
 
@@ -49,14 +49,14 @@
    - **Repository Name**: `StrmTool`
    - **Repository URL**:
      ```text
-     https://raw.githubusercontent.com/jinlin-teck/StrmTool-Jellyfin/main/manifest.json
+     https://raw.githubusercontent.com/SaltedDCat/StrmTool-Jellyfin/main/manifest.json
      ```
 3. Open the plugin **Catalog**, find **StrmTool** under the `General` category, and click **Install**.
 4. **Restart the Jellyfin server** to activate the plugin.
 
 ### Method 2: Manual Installation
 
-1. Download `StrmTool.dll` (or extract `StrmTool_x.x.x.x.zip`) from the [Releases](https://github.com/jinlin-teck/StrmTool-Jellyfin/releases) page.
+1. Download `StrmTool.dll` (or extract `StrmTool_x.x.x.x.zip`) from the [Releases](https://github.com/SaltedDCat/StrmTool-Jellyfin/releases) page.
 2. Create a `StrmTool` folder inside your Jellyfin `plugins` directory (e.g., `/config/plugins/StrmTool` in Docker).
 3. Copy the files into the `StrmTool` folder and restart the Jellyfin server.
 4. Go to **Dashboard → Plugins** and verify that `StrmTool` shows as `Active`.
@@ -68,6 +68,12 @@
 Open **Jellyfin Dashboard → Plugins → StrmTool** to configure the plugin.
 
 > 💡 **Hot Reload**: All settings take effect immediately upon saving, **except "Maximum concurrent extractions"**, which requires a Jellyfin restart.
+
+### STRM source domains
+
+Domain restrictions are enabled on installation and upgrade. Before accessing remote media, enter one exact DNS name per line under **STRM media sources → Allowed domains** and save. List each subdomain separately and use Punycode for international names. An empty list blocks remote targets. Ordinary local media paths are allowed.
+
+The plugin checks the initial target and stored shortcut before extraction or playback source resolution. Restricted mode rejects IP literals, UNC paths and URLs containing user information. Jellyfin, the media engine or the client handles redirects, playlist subrequests and DNS resolution. Use an egress policy on the relevant device to constrain these subsequent connections.
 
 ### Automation & Caching
 
@@ -111,7 +117,7 @@ Navigate to **Jellyfin Dashboard → Scheduled Tasks** under the **`StrmTool`** 
 ## 💡 Common Workflows
 
 ### 1. Fresh Setup & Daily Use
-Keep the default settings. Newly added `.strm` movies, shows, and music tracks will be extracted in the background and cached to `.strmtool.json`. If playback or library scans reset the file size, StrmTool automatically restores it in the background.
+Configure the allowed source domains first. Newly added `.strm` movies, shows, and music tracks will be extracted in the background and cached to `.strmtool.json`. If playback or library scans reset the file size, StrmTool automatically restores it in the background.
 
 ### 2. First-Time Setup on an Existing Library
 1. Run **Export Strm Media Info Cache** once to save already-probed library items into local `.strmtool.json` files (zero network requests).

@@ -760,6 +760,7 @@ class Program
         {
             _config = new PluginConfiguration
             {
+                AllowedStrmDomains = new[] { "example.com" },
                 EnableAutoExtract = false,
                 EnableMediaInfoCache = true,
                 ForceRefreshIgnoreCache = false,

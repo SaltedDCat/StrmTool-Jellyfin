@@ -10,10 +10,10 @@ const defaults = { EnableAutoExtract: true, EnableMediaInfoCache: true, VerifySt
 function setup() {
     const elements = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m => [m[1], {
         value: '', checked: false, hidden: false, disabled: false, textContent: '', listeners: {},
-        classList: { add() {}, remove() {} },
+        focus() {}, classList: { add() {}, remove() {} },
         addEventListener(event, handler) { (this.listeners[event] ??= []).push(handler); }
     }]));
-    const inputs = [...html.matchAll(/<input\b[^>]*id="([^"]+)"/g)].map(m => elements[m[1]]);
+    const inputs = [...html.matchAll(/<(?:input|textarea)\b[^>]*id="([^"]+)"/g)].map(m => elements[m[1]]);
     elements.configPage.querySelector = selector => elements[selector.slice(1)];
     elements.configPage.querySelectorAll = () => inputs;
     const requests = [], updates = [], listeners = {};
@@ -89,4 +89,30 @@ test('version badge and plugin id match backend sources', () => {
     const pageId = script.match(/const pluginId = '([0-9a-fA-F-]+)'/)[1].toLowerCase();
     assert.equal(pageId, guid);
     assert.doesNotMatch(script.replace(/const pluginId = '[^']+';/, ''), /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+});
+
+test('domain restriction defaults, validation, persistence and reset', async () => {
+    const s = setup();
+    s.requests[0].resolve(defaults); await flush();
+    assert.equal(s.elements.chkRestrictDomains.checked, true);
+    assert.equal(s.elements.txtAllowedDomains.value, '');
+    s.context.loadConfig();
+    s.requests[1].resolve({ ...defaults, RestrictStrmDomains: false, AllowedStrmDomains: ['nas.example'] }); await flush();
+    assert.equal(s.elements.chkRestrictDomains.checked, false);
+    assert.equal(s.elements.txtAllowedDomains.value, 'nas.example');
+    s.edit('txtAllowedDomains', '*.example');
+    s.context.saveConfig();
+    assert.equal(s.updates.length, 0);
+    s.elements.chkRestrictDomains.checked = true;
+    s.edit('txtAllowedDomains', ' MEDIA.Example \nmedia.example\nnas.example');
+    s.listeners.visibilitychange();
+    assert.equal(s.requests.length, 2);
+    s.context.saveConfig();
+    assert.deepEqual(Array.from(s.updates[0].config.AllowedStrmDomains), ['media.example', 'nas.example']);
+    assert.equal(s.updates[0].config.RestrictStrmDomains, true);
+    s.updates[0].resolve(); await flush();
+    s.context.resetDefaults();
+    s.context.saveConfig();
+    assert.equal(s.updates[1].config.RestrictStrmDomains, true);
+    assert.equal(s.updates[1].config.AllowedStrmDomains.length, 0);
 });

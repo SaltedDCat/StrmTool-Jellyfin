@@ -23,6 +23,10 @@ namespace StrmTool
         /// </summary>
         public bool EnableAutoExtract { get; set; } = true;
 
+        public bool RestrictStrmDomains { get; set; } = true;
+
+        public string[] AllowedStrmDomains { get; set; } = Array.Empty<string>();
+
         /// <summary>
         /// 是否启用媒体信息缓存
         /// </summary>

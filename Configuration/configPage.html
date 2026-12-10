@@ -354,6 +354,20 @@
             margin: 10px 0 8px;
         }
 
+        .strmtool-domains {
+            display: block;
+            box-sizing: border-box;
+            width: 100%;
+            margin: 8px 0;
+            padding: 10px 14px;
+            resize: vertical;
+            font: inherit;
+            color: inherit;
+            background: rgba(15, 23, 42, 0.65);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+        }
+
         .strmtool-input-number {
             width: 100%;
             height: 42px;
@@ -614,7 +628,7 @@
                 <div class="strmtool-header-title-wrap">
                     <div class="strmtool-title-row">
                         <h2 class="strmtool-header-title" id="pageTitle">Strm Tool Settings</h2>
-                        <span class="strmtool-version-pill">v2.6.2</span>
+                        <span class="strmtool-version-pill">v2.6.3</span>
                     </div>
                     <p class="strmtool-header-desc" id="pageSubtitle">
                         Extract audio, video codec, resolution, and subtitle streams from strm files to enhance media library display and instant playback performance
@@ -672,6 +686,22 @@
                     <span class="strmtool-switch-slider"></span>
                 </div>
             </label>
+        </section>
+
+        <section class="strmtool-card">
+            <div class="strmtool-card-header">
+                <h3 class="strmtool-card-title" id="sectionDomainPolicy">STRM media sources</h3>
+            </div>
+            <label class="strmtool-setting-row" for="chkRestrictDomains">
+                <span class="strmtool-setting-label" id="lblRestrictDomains">Limit remote sources to allowed domains</span>
+                <span class="strmtool-switch">
+                    <input type="checkbox" id="chkRestrictDomains" checked />
+                    <span class="strmtool-switch-slider"></span>
+                </span>
+            </label>
+            <label class="strmtool-field-label" for="txtAllowedDomains" id="lblAllowedDomains">Allowed domains</label>
+            <textarea id="txtAllowedDomains" class="strmtool-domains" rows="3" spellcheck="false" aria-describedby="descDomainHelp" placeholder="media.example.com"></textarea>
+            <span class="strmtool-setting-desc" id="descDomainHelp">Enter one exact DNS name per line. An empty list blocks all remote targets.</span>
         </section>
 
         <!-- 卡片 2: 性能与并发参数 -->
@@ -825,6 +855,11 @@
         // ============================================================
         const translations = {
             'en': {
+                'StrmTool.DomainPolicy': 'STRM media sources',
+                'StrmTool.RestrictDomains': 'Limit remote sources to allowed domains',
+                'StrmTool.AllowedDomains': 'Allowed domains',
+                'StrmTool.DomainHelp': 'Enter one exact DNS name per line. Use Punycode for international names. An empty list blocks all remote targets. Local files are allowed.',
+                'StrmTool.InvalidDomain': 'Enter a DNS name on each line. URLs, IP addresses and wildcards are not supported.',
                 'StrmTool.PageTitle': 'Strm Tool Settings',
                 'StrmTool.Subtitle': 'Extract audio, video codec, resolution, and subtitle streams from strm files to enhance media library display and instant playback performance',
                 'StrmTool.SectionAutomation': 'Automation & Caching',
@@ -863,6 +898,11 @@
                 'StrmTool.UnitMinutes': 'min'
             },
             'zh': {
+                'StrmTool.DomainPolicy': 'STRM 媒体源',
+                'StrmTool.RestrictDomains': '限制远程媒体源的域名',
+                'StrmTool.AllowedDomains': '允许的域名',
+                'StrmTool.DomainHelp': '每行填写一个完整域名，国际化域名请使用 Punycode。名单为空时拦截全部远程目标。本地文件可正常使用。',
+                'StrmTool.InvalidDomain': '请每行输入一个域名，不支持网址、IP 地址或通配符。',
                 'StrmTool.PageTitle': 'Strm工具设置',
                 'StrmTool.Subtitle': '从 strm 文件中提取音轨、视频编码、分辨率与字幕流，提升媒体库展示效果与秒播起播体验',
                 'StrmTool.SectionAutomation': '自动化与缓存',
@@ -924,7 +964,7 @@
             getElement('btnRetryLoad').hidden = !failed;
             getElement('btnSave').disabled = !configLoaded || saving;
             getElement('btnResetDefaults').disabled = !configLoaded || saving;
-            pageRoot.querySelectorAll('input').forEach(input => { input.disabled = !configLoaded; });
+            pageRoot.querySelectorAll('input, textarea').forEach(input => { input.disabled = !configLoaded; });
         }
 
         // 获取当前语言
@@ -980,6 +1020,10 @@
             const textBindings = [
                 ['pageTitle', 'StrmTool.PageTitle'],
                 ['pageSubtitle', 'StrmTool.Subtitle'],
+                ['sectionDomainPolicy', 'StrmTool.DomainPolicy'],
+                ['lblRestrictDomains', 'StrmTool.RestrictDomains'],
+                ['lblAllowedDomains', 'StrmTool.AllowedDomains'],
+                ['descDomainHelp', 'StrmTool.DomainHelp'],
                 ['sectionAutomation', 'StrmTool.SectionAutomation'],
                 ['sectionPerformance', 'StrmTool.SectionPerformance'],
                 ['lblEnableAutoExtract', 'StrmTool.LblEnableAutoExtract'],
@@ -1054,6 +1098,8 @@
                 const chkIgnoreCache = getElement('chkForceRefreshIgnoreCache');
                 const txtTimeout = getElement('txtMetadataRestoreTimeout');
 
+                getElement('chkRestrictDomains').checked = config.RestrictStrmDomains !== false;
+                getElement('txtAllowedDomains').value = (config.AllowedStrmDomains || []).join('\n');
                 if (chkAuto) chkAuto.checked = config.EnableAutoExtract !== false;
                 if (chkCache) chkCache.checked = config.EnableMediaInfoCache !== false;
                 if (chkVerifyHash) chkVerifyHash.checked = config.VerifyStrmContentHash !== false;
@@ -1087,6 +1133,8 @@
             const chkIgnoreCache = getElement('chkForceRefreshIgnoreCache');
             const txtTimeout = getElement('txtMetadataRestoreTimeout');
 
+            getElement('chkRestrictDomains').checked = true;
+            getElement('txtAllowedDomains').value = '';
             if (chkAuto) chkAuto.checked = true;
             if (chkCache) chkCache.checked = true;
             if (chkVerifyHash) chkVerifyHash.checked = true;
@@ -1105,6 +1153,15 @@
             if (!configLoaded || saving) return;
             if (typeof ApiClient === 'undefined' || !ApiClient.updatePluginConfiguration) {
                 showToast(t('StrmTool.SaveFailed'));
+                return;
+            }
+            const domainField = getElement('txtAllowedDomains');
+            const domains = domainField.value.split(/\r?\n/).map(value => value.trim().toLowerCase().replace(/\.$/, '')).filter(Boolean);
+            const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+            if (domains.some(domain => domain.length > 253 || /^[\d.]+$/.test(domain) ||
+                    !domain.split('.').every(part => label.test(part)))) {
+                showToast(t('StrmTool.InvalidDomain'));
+                domainField.focus();
                 return;
             }
             saving = true;
@@ -1135,6 +1192,8 @@
             if (txtTimeout) txtTimeout.value = metadataRestoreTimeout;
 
             var config = {
+                RestrictStrmDomains: getElement('chkRestrictDomains').checked,
+                AllowedStrmDomains: Array.from(new Set(domains)),
                 EnableAutoExtract: chkAuto ? chkAuto.checked : true,
                 EnableMediaInfoCache: chkCache ? chkCache.checked : true,
                 VerifyStrmContentHash: chkVerifyHash ? chkVerifyHash.checked : true,
@@ -1183,7 +1242,7 @@
             }
         }
 
-        pageRoot.querySelectorAll('input').forEach(input => {
+        pageRoot.querySelectorAll('input, textarea').forEach(input => {
             input.addEventListener('input', markDirty);
             input.addEventListener('change', markDirty);
         });
