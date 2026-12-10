@@ -4,35 +4,44 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag (e.g. v2.5.0)"
-        required: false
-        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
-    name: Build, Release & Update Manifest
+  build:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    name: Test and package
+    outputs:
+      timestamp: ${{ steps.meta.outputs.timestamp }}
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate release tag
+        id: meta
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_REF_TYPE}" == tag && "${GITHUB_REF_NAME}" =~ ^v[0-9]+(\.[0-9]+){2,3}$ ]]
+          version="${GITHUB_REF_NAME#v}"
+          project_version=$(sed -n 's:.*<AssemblyVersion>\([^<]*\)</AssemblyVersion>.*:\1:p' StrmTool.csproj)
+          [[ "${version}" == "${project_version}" ]]
+          if [[ "${version}" != *.*.*.* ]]; then version+=.0; fi
+          echo "version_4part=${version}" >> "${GITHUB_OUTPUT}"
+          echo "timestamp=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "${GITHUB_OUTPUT}"
 
       - name: Setup .NET 10.0
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: "10.0.x"
           dotnet-quality: "ga"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
 
@@ -45,60 +54,17 @@ jobs:
       - name: Run migration script tests
         run: python3 -B -m unittest discover -s tests -p 'test_migrate_*.py'
 
-      - name: Resolve version metadata
-        id: meta
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          set -euo pipefail
-          PATTERN='s:.*<AssemblyVersion>\(.*\)</AssemblyVersion>.*:\1:p'
-          CSPROJ_VER=$(sed -n "${PATTERN}" StrmTool.csproj | tr -d '[:space:]')
-          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
-            TAG_NAME="${GITHUB_REF_NAME}"
-          elif [[ -n "${INPUT_TAG}" ]]; then
-            TAG_NAME="${INPUT_TAG}"
-          else
-            TAG_NAME="v${CSPROJ_VER}"
-          fi
-
-          RAW_VER="${TAG_NAME#v}"
-          DOT_COUNT=$(awk -F'.' '{print NF-1}' <<< "${RAW_VER}")
-          if [[ "${DOT_COUNT}" -eq 2 ]]; then
-            VERSION_4PART="${RAW_VER}.0"
-          elif [[ "${DOT_COUNT}" -eq 3 ]]; then
-            VERSION_4PART="${RAW_VER}"
-          else
-            echo "Unsupported version format: ${RAW_VER}" >&2
-            exit 1
-          fi
-
-          TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          ZIP_NAME="StrmTool_${VERSION_4PART}.zip"
-          BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download"
-          SOURCE_URL="${BASE_URL}/${TAG_NAME}/${ZIP_NAME}"
-
-          {
-            echo "tag_name=${TAG_NAME}"
-            echo "raw_ver=${RAW_VER}"
-            echo "version_4part=${VERSION_4PART}"
-            echo "timestamp=${TIMESTAMP}"
-            echo "zip_name=${ZIP_NAME}"
-            echo "source_url=${SOURCE_URL}"
-          } >> "${GITHUB_OUTPUT}"
-
       - name: Publish plugin and package ZIP
-        id: package
         env:
           VERSION_4PART: ${{ steps.meta.outputs.version_4part }}
           TIMESTAMP: ${{ steps.meta.outputs.timestamp }}
-          ZIP_NAME: ${{ steps.meta.outputs.zip_name }}
         run: |
           set -euo pipefail
           dotnet publish StrmTool.csproj -c Release -o publish \
             -p:AssemblyVersion="${VERSION_4PART}" \
             -p:FileVersion="${VERSION_4PART}"
 
-          mkdir -p dist
+          mkdir -p dist release-files
           cp publish/StrmTool.dll dist/StrmTool.dll
           cp thumb.png dist/thumb.png
 
@@ -132,38 +98,77 @@ jobs:
 
           (
             cd dist
-            zip -9 -r "../${ZIP_NAME}" StrmTool.dll meta.json thumb.png
+            zip -9 ../release-files/StrmTool.zip StrmTool.dll meta.json thumb.png
           )
-          CHECKSUM=$(md5sum "${ZIP_NAME}" | awk '{print $1}')
-          echo "checksum=${CHECKSUM}" >> "${GITHUB_OUTPUT}"
+          cp dist/StrmTool.dll release-files/
+
+      - name: Transfer release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: strmtool-release
+          path: |
+            release-files/StrmTool.zip
+            release-files/StrmTool.dll
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    name: Publish release and update manifest
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      TIMESTAMP: ${{ needs.build.outputs.timestamp }}
+    steps:
+      - name: Check out manifest branch
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Download this run's release files
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: strmtool-release
+          path: ${{ runner.temp }}/strmtool-release
+
+      - name: Verify release metadata
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_REF_TYPE}" == tag && "${TAG}" =~ ^v[0-9]+(\.[0-9]+){2,3}$ ]]
+          [[ "$(git rev-parse "refs/tags/${TAG}^{commit}")" == "${GITHUB_SHA}" ]]
+          version="${TAG#v}"
+          if [[ "${version}" != *.*.*.* ]]; then version+=.0; fi
+          cd "${RUNNER_TEMP}/strmtool-release"
+          zip_name="StrmTool_${version}.zip"
+          mv StrmTool.zip "${zip_name}"
+          {
+            echo "VERSION_4PART=${version}"
+            echo "ZIP=${zip_name}"
+            echo "SOURCE_URL=https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${zip_name}"
+            echo "CHECKSUM=$(md5sum "${zip_name}" | cut -d ' ' -f 1)"
+          } >> "${GITHUB_ENV}"
 
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.meta.outputs.tag_name }}
-          ZIP: ${{ steps.meta.outputs.zip_name }}
         run: |
           set -euo pipefail
+          cd "${RUNNER_TEMP}/strmtool-release"
+          export GH_REPO="${GITHUB_REPOSITORY}"
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${ZIP}" "publish/StrmTool.dll" --clobber
+            gh release upload "${TAG}" "${ZIP}" "StrmTool.dll" --clobber
           else
-            gh release create "${TAG}" "${ZIP}" "publish/StrmTool.dll" \
+            gh release create "${TAG}" "${ZIP}" "StrmTool.dll" \
               --title "StrmTool ${TAG}" \
-              --generate-notes
+              --verify-tag --generate-notes
           fi
 
       - name: Update manifest.json on main branch
-        env:
-          TAG: ${{ steps.meta.outputs.tag_name }}
-          VERSION_4PART: ${{ steps.meta.outputs.version_4part }}
-          SOURCE_URL: ${{ steps.meta.outputs.source_url }}
-          CHECKSUM: ${{ steps.package.outputs.checksum }}
-          TIMESTAMP: ${{ steps.meta.outputs.timestamp }}
         run: |
           set -euo pipefail
-          git fetch origin main
-          git checkout -B main origin/main
-
           jq \
             --arg version "${VERSION_4PART}" \
             --arg changelog "Release ${TAG}" \

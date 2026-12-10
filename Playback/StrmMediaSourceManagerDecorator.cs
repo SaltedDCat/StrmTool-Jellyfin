@@ -30,13 +30,16 @@ namespace StrmTool
         private readonly IMediaSourceManager _inner;
         private readonly ILogger _logger;
         private readonly bool _ownsInner;
+        private readonly Func<PluginConfiguration> _getConfig;
         private readonly ConcurrentDictionary<string, TargetEntry> _resolvedTargets;
 
-        public StrmMediaSourceManagerDecorator(IMediaSourceManager inner, ILogger logger, bool ownsInner = true)
+        public StrmMediaSourceManagerDecorator(IMediaSourceManager inner, ILogger logger, bool ownsInner = true,
+            Func<PluginConfiguration> getConfig = null)
         {
             _inner = inner ?? throw new ArgumentNullException(nameof(inner));
             _logger = logger;
             _ownsInner = ownsInner;
+            _getConfig = getConfig ?? (() => PluginConfigurationProvider.GetCurrent());
             _resolvedTargets = new ConcurrentDictionary<string, TargetEntry>(StrmPathHelper.PathComparer);
         }
 
@@ -74,6 +77,9 @@ namespace StrmTool
             bool enablePathSubstitution,
             CancellationToken cancellationToken)
         {
+            if (!CanUseStrmItem(item))
+                return Array.Empty<MediaSourceInfo>();
+
             bool effectiveAllowProbe = ShouldAllowPlaybackProbe(item, allowMediaProbe);
             var sources = await _inner.GetPlaybackMediaSources(
                 item,
@@ -81,15 +87,16 @@ namespace StrmTool
                 effectiveAllowProbe,
                 enablePathSubstitution,
                 cancellationToken).ConfigureAwait(false);
-            RewriteStrmMediaSources(item, sources);
-            return sources;
+            return PrepareSources(item, sources);
         }
 
         public IReadOnlyList<MediaSourceInfo> GetStaticMediaSources(BaseItem item, bool enablePathSubstitution, User user = null)
         {
+            if (!CanUseStrmItem(item))
+                return Array.Empty<MediaSourceInfo>();
+
             var sources = _inner.GetStaticMediaSources(item, enablePathSubstitution, user);
-            RewriteStrmMediaSources(item, sources);
-            return sources;
+            return PrepareSources(item, sources);
         }
 
         public async Task<MediaSourceInfo> GetMediaSource(
@@ -99,6 +106,9 @@ namespace StrmTool
             bool enablePathSubstitution,
             CancellationToken cancellationToken)
         {
+            if (!CanUseStrmItem(item))
+                return null;
+
             var source = await _inner.GetMediaSource(
                 item,
                 mediaSourceId,
@@ -110,7 +120,7 @@ namespace StrmTool
                 RewriteStrmMediaSource(item, source);
             }
 
-            return source;
+            return IsSourceAllowed(item, source) ? source : null;
         }
 
         public Task<LiveStreamResponse> OpenLiveStream(LiveStreamRequest request, CancellationToken cancellationToken)
@@ -187,6 +197,10 @@ namespace StrmTool
             bool isLiveStream,
             CancellationToken cancellationToken)
         {
+            if (StrmMediaInfoService.IsStrmFile(mediaSource?.Path) &&
+                !CanUseStrmFile(mediaSource.Path, null))
+                return Task.CompletedTask;
+
             return _inner.AddMediaInfoWithProbe(mediaSource, isAudio, cacheKey, addProbeDelay, isLiveStream, cancellationToken);
         }
 
@@ -223,17 +237,37 @@ namespace StrmTool
             return true;
         }
 
-        internal void RewriteStrmMediaSources(BaseItem item, IReadOnlyList<MediaSourceInfo> sources)
+        private bool CanUseStrmItem(BaseItem item) =>
+            !StrmMediaInfoService.IsStrmFile(item?.Path) || CanUseStrmFile(item.Path, item.ShortcutPath);
+
+        private bool CanUseStrmFile(string path, string shortcut)
         {
-            if (item == null || sources == null || sources.Count == 0)
-            {
-                return;
-            }
+            var config = _getConfig();
+            if (!config.RestrictStrmDomains)
+                return true;
+
+            // Check both inputs before delegating. The host can use a saved shortcut
+            // or reopen the STRM, especially when a playback probe is requested.
+            if (!StrmPathHelper.IsTargetAllowed(path, config) ||
+                (!string.IsNullOrWhiteSpace(shortcut) && !StrmPathHelper.IsTargetAllowed(shortcut, config)))
+                return false;
+
+            return StrmPathHelper.IsTargetAllowed(StrmPathHelper.ReadStrmTargetPath(path, _logger), config);
+        }
+
+        private bool IsSourceAllowed(BaseItem item, MediaSourceInfo source) =>
+            !StrmMediaInfoService.IsStrmFile(item?.Path) ||
+            StrmPathHelper.IsTargetAllowed(source?.Path, _getConfig());
+
+        private IReadOnlyList<MediaSourceInfo> PrepareSources(BaseItem item, IReadOnlyList<MediaSourceInfo> sources)
+        {
+            if (!StrmMediaInfoService.IsStrmFile(item?.Path) || sources == null)
+                return sources;
 
             foreach (var source in sources)
-            {
                 RewriteStrmMediaSource(item, source);
-            }
+
+            return sources.Where(source => IsSourceAllowed(item, source)).ToArray();
         }
 
         internal void RewriteStrmMediaSource(BaseItem item, MediaSourceInfo source)

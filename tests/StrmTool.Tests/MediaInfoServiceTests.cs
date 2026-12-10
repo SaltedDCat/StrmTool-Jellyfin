@@ -23,6 +23,51 @@ namespace StrmTool.Tests;
 
 public sealed class MediaInfoServiceTests
 {
+    [Theory]
+    [InlineData("https://media.example/movie", "", false)]
+    [InlineData("https://media.example:8443/movie?token=1", "MEDIA.EXAMPLE", true)]
+    [InlineData("https://child.media.example/movie", "media.example", false)]
+    [InlineData("https://media.example.other/movie", "media.example", false)]
+    [InlineData("https://media.example@other.example/movie", "media.example", false)]
+    [InlineData("https://192.0.2.1/movie", "media.example", false)]
+    [InlineData("//media.example/share/movie", "media.example", false)]
+    [InlineData(@"\\\\media.example\share\movie", "media.example", false)]
+    [InlineData("file://media.example/share/movie", "media.example", false)]
+    [InlineData("custom://media.example/movie", "media.example", false)]
+    [InlineData("movie.mkv", "", true)]
+    public async Task DomainPolicyGatesEncoderEntry(string target, string domain, bool expectedCall)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".strm");
+        try
+        {
+            File.WriteAllText(path, target);
+            bool called = false;
+            var encoder = Proxy<IMediaEncoder>((method, args) =>
+            {
+                Assert.Equal(nameof(IMediaEncoder.GetMediaInfo), method.Name);
+                called = true;
+                return Task.FromResult<MediaInfo>(null);
+            });
+            var config = new PluginConfiguration { AllowedStrmDomains = new[] { domain } };
+            var service = new StrmMediaInfoService(null, encoder, null, NullLogger.Instance, () => config);
+            var item = new TestAudio { Path = path };
+            await service.ProbeMediaStreamsAsync(item, CancellationToken.None);
+            Assert.Equal(expectedCall, called);
+
+            if (target.StartsWith("https://", StringComparison.Ordinal))
+            {
+                config.RestrictStrmDomains = false;
+                called = false;
+                await service.ProbeMediaStreamsAsync(item, CancellationToken.None);
+                Assert.True(called);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public async Task SavingStreamsPreservesExternalTracksAndUpdatesVideoFields()
     {
@@ -399,9 +444,13 @@ public sealed class MediaInfoServiceTests
             new PluginServiceRegistrator().RegisterServices(services, null);
             Assert.True(PluginServiceRegistrator.IsRegistered);
             using var provider = services.BuildServiceProvider();
-            var manager = provider.GetRequiredService<IMediaSourceManager>();
+            var defaultManager = provider.GetRequiredService<IMediaSourceManager>();
+            Assert.Empty(defaultManager.GetStaticMediaSources(audio, true));
+            var config = new PluginConfiguration { AllowedStrmDomains = new[] { "example.invalid" } };
+            using var manager = new StrmMediaSourceManagerDecorator(inner, NullLogger.Instance,
+                ownsInner: false, getConfig: () => config);
 
-            // 热路径优先使用内存中的 ShortcutPath，不读盘；且 SupportsDirectStream 可从 false 升级为 true
+            // 热路径优先使用已获准的 ShortcutPath；且 SupportsDirectStream 可从 false 升级为 true
             var staticSource = Assert.Single(manager.GetStaticMediaSources(audio, enablePathSubstitution: true));
             Assert.Equal(shortcutUrl, staticSource.Path);
             Assert.Equal(MediaProtocol.Http, staticSource.Protocol);
@@ -436,6 +485,19 @@ public sealed class MediaInfoServiceTests
                 enablePathSubstitution: true,
                 CancellationToken.None);
             Assert.True(capturedAllowProbe);
+
+            config.AllowedStrmDomains = Array.Empty<string>();
+            capturedAllowProbe = null;
+            Assert.Empty(await manager.GetPlaybackMediaSources(audio, null, true, true, CancellationToken.None));
+            Assert.Null(capturedAllowProbe);
+            Assert.Null(await manager.GetMediaSource(audio, "track", null, true, CancellationToken.None));
+
+            config.AllowedStrmDomains = new[] { "example.invalid" };
+            File.WriteAllText(strmPath, "https://other.invalid/song.mp3");
+            Assert.Empty(manager.GetStaticMediaSources(audio, true));
+            File.WriteAllText(strmPath, fallbackFileUrl);
+            audio.ShortcutPath = "https://other.invalid/song.mp3";
+            Assert.Empty(manager.GetStaticMediaSources(audio, true));
         }
         finally
         {
@@ -526,7 +588,7 @@ public sealed class MediaInfoServiceTests
             // 元数据可读、内容读失败（共享冲突等瞬态错误）时解析为空，该空结果不得按 mtime+length 缓存
             using (new FileStream(strmPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {
-                Assert.Equal(strmPath, Assert.Single(manager.GetStaticMediaSources(audio, enablePathSubstitution: true)).Path);
+                Assert.Empty(manager.GetStaticMediaSources(audio, enablePathSubstitution: true));
             }
 
             // 文件恢复可读且 mtime/length 未变，仍应重新读盘得到真实目标
@@ -733,7 +795,8 @@ public sealed class MediaInfoServiceTests
                 audio.Streams = ((IReadOnlyList<MediaStream>)args[1]).ToList();
                 return null;
             });
-            var service = new StrmMediaInfoService(null, encoder, repository, NullLogger.Instance);
+            var service = new StrmMediaInfoService(null, encoder, repository, NullLogger.Instance,
+                () => new PluginConfiguration { AllowedStrmDomains = new[] { "example.invalid" } });
 
             var result = await service.ProbeMediaStreamsAsync(audio, CancellationToken.None);
 
@@ -876,6 +939,7 @@ public sealed class MediaInfoServiceTests
         {
             _config = new PluginConfiguration
             {
+                AllowedStrmDomains = new[] { "example.invalid" },
                 EnableAutoExtract = false,
                 EnableMediaInfoCache = cacheEnabled,
                 ForceRefreshIgnoreCache = ignoreCache,

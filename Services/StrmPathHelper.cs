@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Microsoft.Extensions.Logging;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
@@ -66,6 +67,43 @@ namespace StrmTool
 
             return MediaProtocol.File;
         }
+
+        // Only plain filesystem paths and unambiguous URLs for supported media protocols
+        // may reach Jellyfin while the allowlist is enabled.
+        internal static bool IsTargetAllowed(string target, PluginConfiguration config)
+        {
+            if (!config.RestrictStrmDomains)
+                return true;
+
+            if (string.IsNullOrWhiteSpace(target) || target.Any(char.IsControl) ||
+                MediaInfoCache.ContainsPathTraversal(target))
+                return false;
+
+            // UNC, device paths and scheme-relative addresses are not local files.
+            if (target.Length >= 2 && IsSeparator(target[0]) && IsSeparator(target[1]))
+                return false;
+
+            if (Path.IsPathFullyQualified(target) || !target.Contains(':'))
+                return true;
+
+            if (GetProtocolFromPath(target) == MediaProtocol.File || target.Contains('\\') ||
+                !Uri.TryCreate(target, UriKind.Absolute, out var uri) ||
+                uri.HostNameType != UriHostNameType.Dns || uri.UserInfo.Length != 0)
+                return false;
+
+            // Match the literal authority as well as the parsed host. This prevents
+            // normalization by System.Uri from authorizing a different encoder input.
+            int start = target.IndexOf("://", StringComparison.Ordinal) + 3;
+            int end = target.IndexOfAny(new[] { ':', '/', '?', '#' }, start);
+            var host = target[start..(end < 0 ? target.Length : end)].TrimEnd('.');
+            if (!string.Equals(host, uri.IdnHost.TrimEnd('.'), StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            return config.AllowedStrmDomains?.Any(domain =>
+                string.Equals(domain?.Trim().TrimEnd('.'), host, StringComparison.OrdinalIgnoreCase)) == true;
+        }
+
+        private static bool IsSeparator(char c) => c == '/' || c == '\\';
 
         /// <summary>
         /// 读取 strm 文件中首个非空白行作为目标地址（含路径遍历安全检查）。

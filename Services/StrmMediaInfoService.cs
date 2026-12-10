@@ -44,12 +44,16 @@ namespace StrmTool
         private readonly IMediaStreamRepository _mediaStreamRepository;
         private readonly StrmLibraryQueryService _libraryQuery;
 
+        private readonly Func<PluginConfiguration> _getConfig;
+
         public StrmMediaInfoService(
             ILibraryManager libraryManager,
             IMediaEncoder mediaEncoder,
             IMediaStreamRepository mediaStreamRepository,
-            ILogger logger)
+            ILogger logger,
+            Func<PluginConfiguration> getConfig = null)
         {
+            _getConfig = getConfig ?? (() => PluginConfigurationProvider.GetCurrent());
             _libraryManager = libraryManager;
             _mediaEncoder = mediaEncoder;
             _mediaStreamRepository = mediaStreamRepository;
@@ -202,6 +206,12 @@ namespace StrmTool
                 if (string.IsNullOrWhiteSpace(strmContent))
                 {
                     _logger.LogWarning("STRM file is empty: {Path}", item.Path);
+                    return result;
+                }
+
+                if (!StrmPathHelper.IsTargetAllowed(strmContent, _getConfig()))
+                {
+                    _logger.LogWarning("Skipping STRM probe for {Path}: target blocked by domain policy", item.Path);
                     return result;
                 }
 

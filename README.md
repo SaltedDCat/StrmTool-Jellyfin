@@ -4,7 +4,7 @@
 
 **StrmTool** 是一款专为 Jellyfin 打造的 `.strm` 媒体增强插件。它通过预提取媒体技术信息（视频编码、分辨率、HDR、音轨、字幕等）、本地持久化缓存、元数据防重置保护以及 `.strm` 音乐直连播放支持，大幅提升网盘/远程流媒体的媒体库展示效果与点播起播速度。
 
-> **当前版本**：`v2.6.2`（适用 **Jellyfin 12.1.0** / .NET 10；如果你使用的是 Emby，请前往 [StrmTool for Emby](https://github.com/jinlin-teck/StrmTool)）
+> **当前版本**：`v2.6.3`（适用 **Jellyfin 12.1.0** / .NET 10；如果你使用的是 Emby，请前往 [StrmTool for Emby](https://github.com/jinlin-teck/StrmTool)）
 >
 > **推荐搭配**：如果你还需要从 OpenList / Alist 网盘批量生成 `.strm` 文件，推荐搭配本人的另一个开源项目 [openlist-strm](https://github.com/jinlin-teck/openlist-strm)（带 WebUI 的轻量级 `.strm` 生成服务），在 Jellyfin 上获得完整的流媒体播放体验。
 
@@ -40,7 +40,7 @@
 
 ## 📦 安装方法
 
-> ⚠️ **版本要求**：当前版本（`v2.6.2`）专为 **Jellyfin 12.1.0**（基于 .NET 10）构建，不兼容 Jellyfin 10.11.x 或更早版本。请根据你的 Jellyfin 服务端版本下载对应版本的插件。
+> ⚠️ **版本要求**：当前版本（`v2.6.3`）专为 **Jellyfin 12.1.0**（基于 .NET 10）构建，不兼容 Jellyfin 10.11.x 或更早版本。请根据你的 Jellyfin 服务端版本下载对应版本的插件。
 
 ### 方式一：添加插件存储库在线安装（推荐，支持后台更新）
 
@@ -49,14 +49,14 @@
    - **存储库名称**：`StrmTool`
    - **存储库 URL**：
      ```text
-     https://raw.githubusercontent.com/jinlin-teck/StrmTool-Jellyfin/main/manifest.json
+     https://raw.githubusercontent.com/SaltedDCat/StrmTool-Jellyfin/main/manifest.json
      ```
 3. 打开插件 **「目录」（Catalog）**，在 `General`（常规）分类下找到 **StrmTool**，点击进入并点击 **「安装」**。
 4. 安装完成后**重启 Jellyfin 服务**即可生效。
 
 ### 方式二：手动下载安装
 
-1. 从 [Releases](https://github.com/jinlin-teck/StrmTool-Jellyfin/releases) 页面下载最新版本的 `StrmTool.dll`（或下载 `StrmTool_x.x.x.x.zip` 解压）。
+1. 从 [Releases](https://github.com/SaltedDCat/StrmTool-Jellyfin/releases) 页面下载最新版本的 `StrmTool.dll`（或下载 `StrmTool_x.x.x.x.zip` 解压）。
 2. 进入 Jellyfin 配置目录下的插件文件夹（例如 Docker 环境通常为 `/config/plugins`），新建文件夹 `StrmTool`。
 3. 将文件放入 `StrmTool` 文件夹中，重启 Jellyfin 服务。
 4. 进入 **控制台 → 插件**，看到 `StrmTool` 状态为 `Active` 即表示安装成功。
@@ -68,6 +68,12 @@
 进入 **Jellyfin 控制台 → 插件 → StrmTool** 打开设置页面。
 
 > 💡 **热更新提示**：除 **「最大并发提取数」** 修改后需要重启 Jellyfin 外，其余所有设置点击「保存设置」后立即生效。
+
+### STRM 媒体源域名
+
+新安装和升级默认启用域名限制。访问远程媒体前，在 **STRM 媒体源 → 允许的域名** 中每行填写一个完整域名并保存，例如 `media.example.com`。子域名需单独列出，国际化域名使用 Punycode。空名单拦截远程目标，普通本地媒体路径仍可使用。
+
+插件在提取和播放源解析前检查初始地址，包括已保存的快捷路径。限制启用时，IP 字面量、UNC 地址和含用户信息的 URL 会被拒绝。重定向、播放列表子请求和 DNS 解析由 Jellyfin、媒体引擎或客户端处理；如需约束这些后续连接，请在相应设备上配置出站策略。
 
 ### 自动化与缓存
 
@@ -111,7 +117,7 @@
 ## 💡 常见使用场景指南
 
 ### 场景一：全新安装与日常使用
-保持插件默认设置即可。新入库的 `.strm` 影片和音乐会自动在后台提取媒体信息并生成 `.strmtool.json` 缓存；日常播放或刮削导致文件大小被重置时，插件也会在后台自动恢复。
+配置媒体源域名后，新入库的 `.strm` 影片和音乐会自动在后台提取媒体信息并生成 `.strmtool.json` 缓存；日常播放或刮削导致文件大小被重置时，插件也会在后台自动恢复。
 
 ### 场景二：已有大量已探测影片的老媒体库首次使用本插件
 1. 先运行一次 **「导出Strm媒体信息缓存」** 任务，将 Jellyfin 数据库里已有的媒体流信息批量生成 `.strmtool.json` 本地缓存（全程零网络请求）。

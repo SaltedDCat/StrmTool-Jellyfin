@@ -33,7 +33,8 @@ namespace StrmTool
             ILogger<ExtractTask> logger)
         {
             _logger = logger;
-            _mediaInfoService = new StrmMediaInfoService(libraryManager, mediaEncoder, mediaStreamRepository, logger);
+            _mediaInfoService = new StrmMediaInfoService(libraryManager, mediaEncoder, mediaStreamRepository, logger,
+                () => PluginConfigurationProvider.GetCurrent(_config));
             _mediaCache = new MediaInfoCache(logger);
 
             if (Plugin.Instance == null)
