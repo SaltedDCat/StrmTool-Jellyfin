@@ -39,6 +39,25 @@ namespace StrmTool.Tests
             Assert.False(File.Exists(Path.Combine(_directory, "movie.strmtool-json")));
         }
 
+        [Fact]
+        public async Task NewCacheDirectoryCopiesParentPermissionsOnlyOnCreation()
+        {
+            if (OperatingSystem.IsWindows())
+                return;
+
+            var directory = Path.GetDirectoryName(CachePath);
+            const UnixFileMode owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            const UnixFileMode shared = owner | UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
+                                        UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+            File.SetUnixFileMode(_directory, shared | UnixFileMode.StickyBit);
+            await SaveOriginalAsync();
+            Assert.Equal(shared, File.GetUnixFileMode(directory) & ~UnixFileMode.SetGroup);
+
+            File.SetUnixFileMode(directory, owner);
+            await SaveOriginalAsync();
+            Assert.Equal(owner, File.GetUnixFileMode(directory));
+        }
+
         [Theory]
         [InlineData("movie.strmtool.json")]
         [InlineData("movie.strmtool-json")]

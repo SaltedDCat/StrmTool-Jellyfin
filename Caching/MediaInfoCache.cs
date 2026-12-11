@@ -262,6 +262,49 @@ namespace StrmTool
             return result.found;
         }
 
+        private static void EnsureCacheDirectory(string directory)
+        {
+            if (Directory.Exists(directory))
+                return;
+
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(directory);
+                return;
+            }
+
+            const UnixFileMode rwx = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+                | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+            var parent = Path.GetDirectoryName(directory);
+            var parentPermissions = File.GetUnixFileMode(parent) & rwx;
+
+            // Prepare a sibling before publishing it, so concurrent writers never chmod strmmeta.
+            var staging = Path.Combine(parent, ".strmmeta-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(staging, parentPermissions);
+            try
+            {
+                // mkdir applies the process umask. Retain special bits assigned by the filesystem (e.g. setgid).
+                var createdMode = File.GetUnixFileMode(staging);
+                if ((createdMode & rwx) != parentPermissions)
+                    File.SetUnixFileMode(staging, (createdMode & ~rwx) | parentPermissions);
+
+                try
+                {
+                    Directory.Move(staging, directory);
+                }
+                catch (IOException) when (Directory.Exists(directory))
+                {
+                    // Another writer published the cache directory first.
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(staging))
+                    Directory.Delete(staging);
+            }
+        }
+
         /// <summary>
         /// 先写入同目录临时文件，再原子替换目标文件；失败时清理临时文件。
         /// 调用方需持有该缓存路径的分片锁。
@@ -271,7 +314,7 @@ namespace StrmTool
             string tempPath = null;
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(filePath));
+                EnsureCacheDirectory(Path.GetDirectoryName(filePath));
                 tempPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 await File.WriteAllTextAsync(tempPath, content, cancellationToken).ConfigureAwait(false);
 

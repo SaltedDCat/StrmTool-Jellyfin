@@ -4,6 +4,7 @@ import codecs
 import concurrent.futures
 import hashlib
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
@@ -537,6 +538,21 @@ class MigrationTests(unittest.TestCase):
         source = self.source()
         tasks = M["collect_tasks"]([str(source.parent), str(source)])
         self.assertEqual(1, len(M["prepare_tasks"](tasks, None)))
+
+    @unittest.skipUnless(os.name == "posix", "requires Unix permissions")
+    def test_new_cache_directory_copies_parent_mode_only_on_creation(self):
+        source = self.source()
+        source.parent.chmod(0o1775)
+        target = source.parent / "strmmeta"
+        args = [sys.executable, "-B", str(SCRIPT), str(source)]
+        subprocess.run(args, umask=0o077, check=True, capture_output=True)
+        self.assertEqual(0o775, target.stat().st_mode & 0o7777)
+        cache = target / "movie.strmtool-json"
+        self.assertEqual(0o600, cache.stat().st_mode & 0o777)
+
+        target.chmod(0o700)
+        subprocess.run([*args, "--overwrite"], umask=0o077, check=True, capture_output=True)
+        self.assertEqual(0o700, target.stat().st_mode & 0o7777)
 
     def test_atomic_publication_never_overwrites(self):
         target = str(self.root / "cache.json")
