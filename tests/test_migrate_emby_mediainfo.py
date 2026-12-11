@@ -482,7 +482,7 @@ class MigrationTests(unittest.TestCase):
         payload = json.loads(target.read_text(encoding="utf-8"))
         self.assertEqual("新标题", payload["title"])
 
-    def test_output_dir_writes_only_json_and_leaves_sources_untouched(self):
+    def test_output_dir_writes_cache_and_ignore_marker_and_leaves_sources_untouched(self):
         source = self.audio_source(
             audio_metadata={"AudioTagsProbed": True, "Title": "歌"})
         lrc = source.parent / "song.lrc"
@@ -495,7 +495,13 @@ class MigrationTests(unittest.TestCase):
         result = self.cli(self.root, "--output-dir", out)
         self.assertEqual(0, result.returncode, result.stderr)
         produced = sorted(path.relative_to(out).as_posix() for path in out.rglob("*") if path.is_file())
-        self.assertEqual(["music/strmmeta/song.strmtool-json"], produced)
+        self.assertEqual(["music/strmmeta/.ignore", "music/strmmeta/song.strmtool-json"], produced)
+        marker = out / "music" / "strmmeta" / ".ignore"
+        self.assertEqual(b"", marker.read_bytes())
+        marker.write_bytes(b"keep")
+        result = self.cli(self.root, "--output-dir", out, "--overwrite")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(b"keep", marker.read_bytes())
         for path, content in originals.items():
             self.assertEqual(content, path.read_bytes(), path.name)
 
@@ -512,7 +518,7 @@ class MigrationTests(unittest.TestCase):
         result = self.cli(source, "--dry-run")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("音频标签提示", result.stderr)
-        self.assertFalse((source.parent / "strmmeta" / "song.strmtool-json").exists())
+        self.assertFalse((source.parent / "strmmeta").exists())
 
     def test_bom_hashes(self):
         target = "https://example.com/电影"

@@ -7,7 +7,7 @@
 ## 功能特性
 
 1. **在媒体目录下生成缓存**
-   - 递归扫描指定目录下的 `{basename}-mediainfo.json` 与同目录同名 `{basename}.strm`，在媒体目录下生成 `strmmeta/{basename}.strmtool-json`，首次写入时自动创建子目录。支持 Unix 权限时，新建的 `strmmeta` 复制其直接父目录的读写执行权限。
+   - 递归扫描指定目录下的 `{basename}-mediainfo.json` 与同目录同名 `{basename}.strm`，在媒体目录下生成 `strmmeta/{basename}.strmtool-json`，首次写入时自动创建子目录，并在新目录内放置空的 `.ignore` 文件。支持 Unix 权限时，新建的 `strmmeta` 复制其直接父目录的读写执行权限。
    - **只读不改**原 `*-mediainfo.json` 与 `*.strm` 文件。
    - 采用同目录临时文件原子发布：默认使用硬链接保证目标已存在时绝不覆盖；指定 `--overwrite` 时使用 `os.replace`。
    - 多个输入映射到同一输出文件时，在写入前报错退出（包括 `--overwrite` / `--dry-run`）；重复的源文件与目标组合自动去重。
