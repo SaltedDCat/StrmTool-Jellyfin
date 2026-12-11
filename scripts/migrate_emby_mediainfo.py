@@ -30,6 +30,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import uuid
 from collections import Counter
@@ -662,12 +663,44 @@ def build_jellyfin_cache_payload(
     return payload, None
 
 
+def ensure_cache_directory(directory: str) -> None:
+    if os.path.isdir(directory):
+        return
+    if os.name != "posix":
+        os.makedirs(directory, exist_ok=True)
+        return
+
+    parent = os.path.dirname(directory) or "."
+    os.makedirs(parent, exist_ok=True)  # --output-dir may introduce intermediate folders.
+    permissions = os.stat(parent).st_mode & 0o777
+    try:
+        os.mkdir(directory, permissions)
+    except FileExistsError:
+        if os.path.isdir(directory):
+            return
+        raise NotADirectoryError(directory)
+
+    mode = os.lstat(directory).st_mode
+    if not stat.S_ISDIR(mode):
+        raise NotADirectoryError(directory)
+    if mode & 0o777 != permissions:
+        desired = (stat.S_IMODE(mode) & ~0o777) | permissions
+        try:
+            os.chmod(directory, desired, follow_symlinks=False)
+        except NotImplementedError:
+            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fchmod(fd, desired)
+            finally:
+                os.close(fd)
+
+
 def write_json_atomically(target_path: str, payload: dict[str, Any], overwrite: bool = False) -> None:
     target_dir = os.path.dirname(target_path)
     temp_path = f"{target_path}.{uuid.uuid4().hex}.tmp"
     try:
         if target_dir:
-            os.makedirs(target_dir, exist_ok=True)
+            ensure_cache_directory(target_dir)
         content = json.dumps(payload, ensure_ascii=False, indent=2)
         with open(temp_path, "x", encoding="utf-8") as f:
             f.write(content)
