@@ -6,8 +6,8 @@
 
 ## 功能特性
 
-1. **同目录就地转换（无损源数据）**
-   - 递归扫描指定目录下的 `{basename}-mediainfo.json` 与同目录同名 `{basename}.strm`，在同目录生成 `{basename}.strmtool-json`。
+1. **在媒体目录下生成缓存**
+   - 递归扫描指定目录下的 `{basename}-mediainfo.json` 与同目录同名 `{basename}.strm`，在媒体目录下生成 `strmmeta/{basename}.strmtool-json`，首次写入时自动创建子目录。
    - **只读不改**原 `*-mediainfo.json` 与 `*.strm` 文件。
    - 采用同目录临时文件原子发布：默认使用硬链接保证目标已存在时绝不覆盖；指定 `--overwrite` 时使用 `os.replace`。
    - 多个输入映射到同一输出文件时，在写入前报错退出（包括 `--overwrite` / `--dry-run`）；重复的源文件与目标组合自动去重。
@@ -39,7 +39,7 @@
      `audioTagsProbed` 严格保留源布尔值：缺失、`null` 或类型错误时不写入，不会因为标签看起来完整而伪造 `true`。
      艺术家 / 专辑艺术家 / 流派数组逐项去空白、去空项并去重，不按 `/`、`;` 等分隔符二次拆分名称。
    - 电影与 MV 即使带有 `AudioMetadata` 也不会写入音乐标签。
-   - 默认跳过输出目录中已有 `*.strmtool-json` 或旧版 `*.strmtool.json` 的条目，不覆盖已有缓存（可通过 `--overwrite` 强制覆盖）。
+   - 默认跳过已有 `strmmeta/*.strmtool-json` 或媒体文件旁任一旧缓存的条目，不覆盖已有缓存（可通过 `--overwrite` 强制覆盖）。
    - 旧备份缺少 `AudioMetadata` 时仍迁移技术流与歌词路径；个别非法标签字段会被忽略并汇总提示，不影响其余字段或其他文件。
 
 ---
@@ -57,13 +57,13 @@ usage: migrate_emby_mediainfo.py [-h] [--output-dir OUTPUT_DIR] [--overwrite]
 | :--- | :--- |
 | `paths` | 必填，支持传入一个或多个目录路径（递归扫描）或单个 `*-mediainfo.json` 文件路径 |
 | `--dry-run` | 仅扫描、校验并输出转换统计结果，**不写入任何文件** |
-| `--output-dir DIR` | 将生成的 `*.strmtool-json` 按相对目录结构输出到指定目录，不写入源目录（用于隔离测试） |
+| `--output-dir DIR` | 将生成的 `*.strmtool-json` 按 `相对媒体目录/strmmeta/` 结构输出到指定目录，不写入源目录（用于隔离测试） |
 | `--overwrite` | 覆盖已存在的 `*.strmtool-json`（默认跳过已存在文件） |
 | `--skip-audio` | 跳过纯音频文件，仅转换影视条目 |
 | `--include-audio` | 兼容参数：转换纯音频（现在为默认行为，与 `--skip-audio` 互斥） |
 | `--workers N` | 并发工作线程数（默认 `8`，上限 `64`） |
 
-> 纯音频若同目录存在 `.lrc` / `.elrc` / `.txt`，会自动附加一条 `Type=5` 歌词流；缓存只保存文件名，读取时还原为当前目录绝对路径。
+> 纯音频若同目录存在 `.lrc` / `.elrc` / `.txt`，会自动附加一条 `Type=5` 歌词流；缓存只保存文件名，读取时按 `.strm` 所在目录还原绝对路径。
 
 ---
 
