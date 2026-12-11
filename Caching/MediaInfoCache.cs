@@ -267,28 +267,34 @@ namespace StrmTool
             if (Directory.Exists(directory))
                 return;
 
-            if (OperatingSystem.IsWindows())
-            {
-                Directory.CreateDirectory(directory);
-                return;
-            }
-
+            var parent = Path.GetDirectoryName(directory);
+            var staging = Path.Combine(parent, ".strmmeta-" + Guid.NewGuid().ToString("N"));
+            var marker = Path.Combine(staging, ".ignore");
             const UnixFileMode rwx = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
                 | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
                 | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-            var parent = Path.GetDirectoryName(directory);
-            var parentPermissions = File.GetUnixFileMode(parent) & rwx;
+            UnixFileMode permissions = default;
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(staging);
+            }
+            else
+            {
+                permissions = File.GetUnixFileMode(parent) & rwx;
+                Directory.CreateDirectory(staging, permissions);
+            }
 
-            // Prepare a sibling before publishing it, so concurrent writers never chmod strmmeta.
-            var staging = Path.Combine(parent, ".strmmeta-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(staging, parentPermissions);
             try
             {
-                // mkdir applies the process umask. Retain special bits assigned by the filesystem (e.g. setgid).
-                var createdMode = File.GetUnixFileMode(staging);
-                if ((createdMode & rwx) != parentPermissions)
-                    File.SetUnixFileMode(staging, (createdMode & ~rwx) | parentPermissions);
+                if (!OperatingSystem.IsWindows())
+                {
+                    // Compensate for the process umask while retaining filesystem-assigned special bits.
+                    var mode = File.GetUnixFileMode(staging);
+                    if ((mode & rwx) != permissions)
+                        File.SetUnixFileMode(staging, (mode & ~rwx) | permissions);
+                }
 
+                File.Open(marker, FileMode.CreateNew, FileAccess.Write).Dispose();
                 try
                 {
                     Directory.Move(staging, directory);
@@ -301,7 +307,10 @@ namespace StrmTool
             finally
             {
                 if (Directory.Exists(staging))
+                {
+                    File.Delete(marker);
                     Directory.Delete(staging);
+                }
             }
         }
 

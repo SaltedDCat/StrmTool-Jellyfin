@@ -19,7 +19,7 @@
 - **Non-Intrusive to Metadata**: Only probes technical media streams and specs — **never overwrites** scraped metadata such as titles, overviews, cast, or artwork.
 
 ### 2. 💾 Smart Local Caching & Content Fingerprinting
-- **Media info cache**: The cache for `Movies/Film.strm` is written to `Movies/strmmeta/Film.strmtool-json`. The plugin creates `strmmeta` on first write. On filesystems supporting Unix permissions, a new directory copies the parent’s owner, group and other read/write/execute bits (for example, `0775`). Existing directories retain their permissions. Reads prefer this location, then check for `.strmtool-json` and `.strmtool.json` beside the media file, in that order. Existing caches can stay in place.
+- **Media info cache**: The cache for `Movies/Film.strm` is written to `Movies/strmmeta/Film.strmtool-json`. The plugin creates `strmmeta` with an empty `.ignore` file on first write. On filesystems supporting Unix permissions, a new directory copies the parent’s owner, group and other read/write/execute bits (for example, `0775`). Existing directories retain their permissions. Reads prefer this location, then check for `.strmtool-json` and `.strmtool.json` beside the media file, in that order. Existing caches can stay in place.
 - **STRM Content Fingerprint Validation**: Computes and verifies a SHA256 fingerprint of the `.strm` content by default. When the URL inside a `.strm` file changes to a new media source, stale caches are automatically invalidated and re-probed.
 - **Automatic Corrupt Cache Isolation**: Corrupt or invalid `.strmtool-json` files are automatically renamed to `.bak` so they never block future extraction or export runs.
 

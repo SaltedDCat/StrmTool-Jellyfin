@@ -35,6 +35,11 @@ namespace StrmTool.Tests
 
             await SaveOriginalAsync();
 
+            var marker = Path.Combine(directory, ".ignore");
+            Assert.Empty(File.ReadAllBytes(marker));
+            File.WriteAllText(marker, "keep");
+            await SaveOriginalAsync();
+            Assert.Equal("keep", File.ReadAllText(marker));
             Assert.True(File.Exists(CachePath));
             Assert.False(File.Exists(Path.Combine(_directory, "movie.strmtool-json")));
         }

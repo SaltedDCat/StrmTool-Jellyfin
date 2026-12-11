@@ -666,33 +666,37 @@ def build_jellyfin_cache_payload(
 def ensure_cache_directory(directory: str) -> None:
     if os.path.isdir(directory):
         return
-    if os.name != "posix":
-        os.makedirs(directory, exist_ok=True)
-        return
-
     parent = os.path.dirname(directory) or "."
     os.makedirs(parent, exist_ok=True)  # --output-dir may introduce intermediate folders.
-    permissions = os.stat(parent).st_mode & 0o777
+    staging = os.path.join(parent, f".strmmeta-{uuid.uuid4().hex}")
+    marker = os.path.join(staging, ".ignore")
+    permissions = os.stat(parent).st_mode & 0o777 if os.name == "posix" else 0o777
+    os.mkdir(staging, permissions)
     try:
-        os.mkdir(directory, permissions)
-    except FileExistsError:
-        if os.path.isdir(directory):
-            return
-        raise NotADirectoryError(directory)
-
-    mode = os.lstat(directory).st_mode
-    if not stat.S_ISDIR(mode):
-        raise NotADirectoryError(directory)
-    if mode & 0o777 != permissions:
-        desired = (stat.S_IMODE(mode) & ~0o777) | permissions
+        if os.name == "posix":
+            mode = os.lstat(staging).st_mode
+            if mode & 0o777 != permissions:
+                desired = (stat.S_IMODE(mode) & ~0o777) | permissions
+                try:
+                    os.chmod(staging, desired, follow_symlinks=False)
+                except NotImplementedError:
+                    fd = os.open(staging, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                    try:
+                        os.fchmod(fd, desired)
+                    finally:
+                        os.close(fd)
+        with open(marker, "xb"):
+            pass
         try:
-            os.chmod(directory, desired, follow_symlinks=False)
-        except NotImplementedError:
-            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                os.fchmod(fd, desired)
-            finally:
-                os.close(fd)
+            os.rename(staging, directory)
+        except OSError:
+            if not os.path.isdir(directory):
+                raise
+    finally:
+        if os.path.isdir(staging):
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(marker)
+            os.rmdir(staging)
 
 
 def write_json_atomically(target_path: str, payload: dict[str, Any], overwrite: bool = False) -> None:
