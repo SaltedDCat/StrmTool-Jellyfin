@@ -19,7 +19,7 @@
 - **Non-Intrusive to Metadata**: Only probes technical media streams and specs — **never overwrites** scraped metadata such as titles, overviews, cast, or artwork.
 
 ### 2. 💾 Smart Local Caching & Content Fingerprinting
-- **Sidecar Cache Files**: Automatically saves extracted technical info to `{filename}.strmtool-json` alongside each `.strm` file. Subsequent scans or library rebuilds import directly from local cache in milliseconds, avoiding repeated remote probes and cloud drive rate limits. New builds read existing `.strmtool.json` caches written by v2.6.4 and earlier. If both names exist, the plugin uses `.strmtool-json`.
+- **Media info cache**: The cache for `Movies/Film.strm` is written to `Movies/strmmeta/Film.strmtool-json`. The plugin creates `strmmeta` on first write. Reads prefer this location, then check for `.strmtool-json` and `.strmtool.json` beside the media file, in that order. Existing caches can stay in place.
 - **STRM Content Fingerprint Validation**: Computes and verifies a SHA256 fingerprint of the `.strm` content by default. When the URL inside a `.strm` file changes to a new media source, stale caches are automatically invalidated and re-probed.
 - **Automatic Corrupt Cache Isolation**: Corrupt or invalid `.strmtool-json` files are automatically renamed to `.bak` so they never block future extraction or export runs.
 
@@ -80,7 +80,7 @@ The plugin checks the initial target and stored shortcut before extraction or pl
 | Setting | Default | Description |
 | :--- | :---: | :--- |
 | **Automatically extract media info for new strm files** | Enabled | Automatically queues newly added `.strm` files for background media info extraction without running scheduled tasks manually. |
-| **Enable media info caching** | Enabled | Saves extracted media streams and technical metadata to `{filename}.strmtool-json` in the same folder for instant reuse. |
+| **Enable media info caching** | Enabled | Saves extracted media streams and technical metadata to `strmmeta/{filename}.strmtool-json` in the media folder for instant reuse. |
 | **Verify STRM content fingerprint** | Enabled | Invalidates the cache and re-probes when the URL inside a `.strm` file changes. Disable temporarily only when migrating NAS/cloud mount paths where the underlying media file is unchanged. |
 
 ### Performance & Concurrency
@@ -124,7 +124,7 @@ Configure the allowed source domains first. Newly added `.strm` movies, shows, a
 2. Run **Extract Strm Media Info** to probe and cache any remaining `.strm` items that still lack media info.
 
 ### 3. Rebuilding a Library or Migrating Mount Paths
-- **Same URLs / Paths**: Keep your `.strmtool-json` files alongside your `.strm` files. After scanning the library, run **Restore Strm Media Info from Cache** (or **Extract Strm Media Info**) to restore all media streams and specs locally in seconds.
+- **Same URLs / Paths**: Keep each media folder’s `strmmeta/` subfolder or its legacy cache files with the media. After scanning the library, run **Restore Strm Media Info from Cache** (or **Extract Strm Media Info**) to restore all media streams and specs locally in seconds.
 - **Changed Cloud Domain / Mount Path (Same Underlying Media Files)**:
   1. Disable **Verify STRM content fingerprint** in plugin settings and save.
   2. Run **Restore Strm Media Info from Cache** to reuse the existing caches without remote probing.

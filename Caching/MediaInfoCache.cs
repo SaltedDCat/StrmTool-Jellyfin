@@ -68,9 +68,7 @@ namespace StrmTool
                 return null;
 
             var fileName = Path.GetFileNameWithoutExtension(strmPath) + CacheFileSuffix;
-            var cachePath = Path.Combine(directory, fileName);
-
-            return cachePath;
+            return Path.Combine(directory, "strmmeta", fileName);
         }
 
         /// <summary>
@@ -109,15 +107,20 @@ namespace StrmTool
         /// </summary>
         public bool HasCacheFile(string strmPath)
         {
-            return FindExistingCachePath(GetCachePath(strmPath)) != null;
+            return FindExistingCachePath(strmPath) != null;
         }
 
-        private static string FindExistingCachePath(string cachePath)
+        private static string FindExistingCachePath(string strmPath)
         {
+            var cachePath = GetCachePath(strmPath);
             if (cachePath == null || File.Exists(cachePath))
                 return cachePath;
 
-            var legacyPath = Path.ChangeExtension(cachePath, LegacyCacheFileSuffix);
+            var sidecarPath = Path.ChangeExtension(strmPath, CacheFileSuffix);
+            if (File.Exists(sidecarPath))
+                return sidecarPath;
+
+            var legacyPath = Path.ChangeExtension(strmPath, LegacyCacheFileSuffix);
             return File.Exists(legacyPath) ? legacyPath : null;
         }
 
@@ -268,6 +271,7 @@ namespace StrmTool
             string tempPath = null;
             try
             {
+                Directory.CreateDirectory(Path.GetDirectoryName(filePath));
                 tempPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 await File.WriteAllTextAsync(tempPath, content, cancellationToken).ConfigureAwait(false);
 
@@ -419,7 +423,7 @@ namespace StrmTool
             try
             {
                 var (valid, cachePath) = ValidateSaveCache(strmPath);
-                if (!valid || (onlyIfMissing && FindExistingCachePath(cachePath) != null))
+                if (!valid || (onlyIfMissing && FindExistingCachePath(strmPath) != null))
                     return false;
 
                 var strmContentHash = GetStrmContentHash(strmPath);
@@ -515,7 +519,7 @@ namespace StrmTool
             string cachePath = null;
             try
             {
-                cachePath = FindExistingCachePath(GetCachePath(strmPath));
+                cachePath = FindExistingCachePath(strmPath);
                 if (cachePath == null)
                     return (false, null);
 

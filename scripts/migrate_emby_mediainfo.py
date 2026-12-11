@@ -3,7 +3,7 @@
 将 Emby 版 StrmTool 生成的 `*-mediainfo.json` 批量就地迁移为 Jellyfin 版 `*.strmtool-json`。
 
 特性：
-1. 默认在对应 `.strm` 同目录生成 `{basename}.strmtool-json`，不修改、不删除原 `*-mediainfo.json`。
+1. 默认在对应 `.strm` 所在目录下生成 `strmmeta/{basename}.strmtool-json`，首次写入时创建子目录，不修改、不删除原 `*-mediainfo.json`。
 2. 自动读取同目录 `.strm` 计算 SHA256 内容指纹 (`strmContentHash`)，满足 Jellyfin 版缓存校验。
 3. 自动完成 Emby -> Jellyfin MediaStream 结构映射：
    - 字符串/数值枚举 `Type` / `DeliveryMethod` 转为 Jellyfin 整数枚举（两套枚举编号不同）；
@@ -686,7 +686,7 @@ def get_target_path(source_json_path: str, root_dir: str, output_dir: str | None
     directory, filename = os.path.split(source_json_path)
     if output_dir:
         directory = os.path.join(output_dir, os.path.relpath(directory, root_dir))
-    return os.path.normpath(os.path.join(directory, filename[:-len(EMBY_SUFFIX)] + JELLYFIN_SUFFIX))
+    return os.path.normpath(os.path.join(directory, "strmmeta", filename[:-len(EMBY_SUFFIX)] + JELLYFIN_SUFFIX))
 
 
 def prepare_tasks(tasks: list[tuple[str, str]], output_dir: str | None) -> list[tuple[str, str]]:
@@ -723,8 +723,9 @@ def process_mediainfo_file(
     target_json_path = get_target_path(source_json_path, root_dir, output_dir)
 
     if not overwrite:
-        legacy_path = target_json_path[:-len(JELLYFIN_SUFFIX)] + LEGACY_JELLYFIN_SUFFIX
-        for existing in (target_json_path, legacy_path):
+        media_dir = os.path.dirname(os.path.dirname(target_json_path))
+        for existing in (target_json_path, os.path.join(media_dir, base_name + JELLYFIN_SUFFIX),
+                         os.path.join(media_dir, base_name + LEGACY_JELLYFIN_SUFFIX)):
             if os.path.exists(existing):
                 return ConvertResult("skipped_existing", source_json_path, existing)
 
@@ -852,7 +853,7 @@ def main() -> int:
     parser.add_argument(
         "--output-dir",
         default=None,
-        help="隔离输出目录（保持相对路径结构，不写入源目录；默认在源 .strm 同目录就地生成）",
+        help="隔离输出目录（保持相对路径结构，不写入源目录；默认在源 .strm 所在目录的 strmmeta 子目录中生成）",
     )
     parser.add_argument(
         "--overwrite",
@@ -895,7 +896,7 @@ def main() -> int:
         print("未找到任何 *-mediainfo.json 文件。")
         return 0
 
-    mode_desc = "DRY-RUN (仅预览)" if args.dry_run else (f"输出至 {output_dir}" if output_dir else "同目录就地生成")
+    mode_desc = "DRY-RUN (仅预览)" if args.dry_run else (f"输出至 {output_dir}" if output_dir else "写入媒体目录下的 strmmeta 子目录")
     print(f"扫描到 {total} 个 *-mediainfo.json 文件，模式: {mode_desc}")
 
     counts = {

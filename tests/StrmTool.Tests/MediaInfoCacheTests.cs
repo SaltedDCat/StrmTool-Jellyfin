@@ -18,7 +18,7 @@ namespace StrmTool.Tests
         private readonly string _directory = Path.Combine(Path.GetTempPath(), "strmtool-tests-" + Guid.NewGuid().ToString("N"));
         private readonly MediaInfoCache _cache = new MediaInfoCache(NullLogger.Instance);
         private string StrmPath => Path.Combine(_directory, "movie.strm");
-        private string CachePath => Path.Combine(_directory, "movie.strmtool-json");
+        private string CachePath => Path.Combine(_directory, "strmmeta", "movie.strmtool-json");
 
         public MediaInfoCacheTests()
         {
@@ -26,10 +26,26 @@ namespace StrmTool.Tests
         }
 
         [Fact]
-        public async Task LegacyCacheIsReadableAndNewWritesTakePrecedence()
+        public async Task CacheDirectoryIsCreatedOnFirstWrite()
+        {
+            var directory = Path.GetDirectoryName(CachePath);
+            Assert.False(_cache.HasCacheFile(StrmPath));
+            Assert.Null(await _cache.GetFullCacheAsync(StrmPath));
+            Assert.False(Directory.Exists(directory));
+
+            await SaveOriginalAsync();
+
+            Assert.True(File.Exists(CachePath));
+            Assert.False(File.Exists(Path.Combine(_directory, "movie.strmtool-json")));
+        }
+
+        [Theory]
+        [InlineData("movie.strmtool.json")]
+        [InlineData("movie.strmtool-json")]
+        public async Task LegacyCacheIsReadableAndNewWritesTakePrecedence(string filename)
         {
             await SaveOriginalAsync();
-            var legacyPath = Path.Combine(_directory, "movie.strmtool.json");
+            var legacyPath = Path.Combine(_directory, filename);
             File.Move(CachePath, legacyPath);
 
             Assert.True(_cache.HasCacheFile(StrmPath));
@@ -139,6 +155,7 @@ namespace StrmTool.Tests
             var original = await SaveOriginalAsync();
             original.StrmContentHash = null;
             string legacyJson = JsonSerializer.Serialize(original);
+            Directory.CreateDirectory(Path.GetDirectoryName(CachePath));
             File.WriteAllText(CachePath, legacyJson);
 
             Assert.True(_cache.TryGetFullCache(StrmPath, out var reused, verifyContentHash: false));
@@ -157,6 +174,7 @@ namespace StrmTool.Tests
         public void DisablingFingerprintValidationDoesNotAcceptInvalidCache(string json)
         {
             File.WriteAllText(StrmPath, "https://example.invalid/media-a.mkv");
+            Directory.CreateDirectory(Path.GetDirectoryName(CachePath));
             File.WriteAllText(CachePath, json);
 
             Assert.False(_cache.TryGetFullCache(StrmPath, out _, verifyContentHash: false));
@@ -171,6 +189,7 @@ namespace StrmTool.Tests
         public async Task QuarantinedCacheCanBeRegeneratedByProbeSave()
         {
             File.WriteAllText(StrmPath, "https://example.invalid/media-a.mkv");
+            Directory.CreateDirectory(Path.GetDirectoryName(CachePath));
             File.WriteAllText(CachePath, "{invalid-json");
 
             Assert.False(_cache.TryGetFullCache(StrmPath, out _, verifyContentHash: false));
@@ -188,6 +207,7 @@ namespace StrmTool.Tests
         {
             File.WriteAllText(StrmPath, "https://example.invalid/media-a.mkv");
             const string json = "{\"isValid\":true,\"size\":100}";
+            Directory.CreateDirectory(Path.GetDirectoryName(CachePath));
             File.WriteAllText(CachePath, json);
 
             Assert.True(_cache.TryGetFullCache(StrmPath, out _, verifyContentHash: false));
@@ -224,7 +244,7 @@ namespace StrmTool.Tests
 
             Assert.Equal(originalJson, File.ReadAllText(CachePath));
             Assert.False(ReadCache(streamsOnly, true));
-            Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+            Assert.Empty(Directory.GetFiles(_directory, "*.tmp", SearchOption.AllDirectories));
         }
 
         [Fact]
@@ -259,7 +279,7 @@ namespace StrmTool.Tests
             Assert.Equal(2000L, current.RunTimeTicks);
             Assert.Equal("mp4", current.Container);
             Assert.Equal("hevc", Assert.Single(current.MediaStreams).Codec);
-            Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+            Assert.Empty(Directory.GetFiles(_directory, "*.tmp", SearchOption.AllDirectories));
         }
 
         [Fact]
@@ -296,6 +316,7 @@ namespace StrmTool.Tests
         public async Task ExportDoesNotOverwriteCorruptOrLegacyCache(string json)
         {
             File.WriteAllText(StrmPath, "https://example.invalid/media-a.mkv");
+            Directory.CreateDirectory(Path.GetDirectoryName(CachePath));
             File.WriteAllText(CachePath, json);
             Assert.False(await _cache.SaveFullCacheAsync(StrmPath, Streams("h264"), CacheMeta(100, 1000, "mkv"),
                 onlyIfMissing: true));
@@ -365,6 +386,7 @@ namespace StrmTool.Tests
                     new() { Index = 1, Type = MediaStreamType.Subtitle, IsExternal = true, Path = outside }
                 }
             };
+            Directory.CreateDirectory(Path.GetDirectoryName(CachePath));
             File.WriteAllText(CachePath, JsonSerializer.Serialize(data, new JsonSerializerOptions
             {
                 DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
@@ -396,7 +418,7 @@ namespace StrmTool.Tests
             // 使用目录占据目标路径，跨平台确定性触发 rename 失败（不依赖用户权限）。
             Directory.CreateDirectory(CachePath);
             Assert.False(await _cache.SaveFullCacheAsync(StrmPath, Streams("h264"), CacheMeta(100, 1000, "mkv")));
-            Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+            Assert.Empty(Directory.GetFiles(_directory, "*.tmp", SearchOption.AllDirectories));
         }
 
         [Fact]
@@ -417,6 +439,7 @@ namespace StrmTool.Tests
         public async Task QuarantineAndWriterShareLockAcrossCacheInstances()
         {
             File.WriteAllText(StrmPath, "https://example.invalid/media-a.mkv");
+            Directory.CreateDirectory(Path.GetDirectoryName(CachePath));
             File.WriteAllText(CachePath, "{invalid-json");
             using var logger = new BlockingQuarantineLogger();
             var reader = Task.Run(() => new MediaInfoCache(logger).TryGetFullCache(StrmPath, out _));
@@ -434,7 +457,7 @@ namespace StrmTool.Tests
                 // 别名路径必须归一到同一锁；写入不能越过锁去序列化快照或创建临时文件。
                 Assert.False(snapshotRequested);
                 Assert.False(writer.IsCompleted);
-                Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+                Assert.Empty(Directory.GetFiles(_directory, "*.tmp", SearchOption.AllDirectories));
             }
             finally
             {
@@ -458,7 +481,7 @@ namespace StrmTool.Tests
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _cache.SaveFullCacheAsync(
                 StrmPath, Streams("h264"), CacheMeta(100, 1000, "mkv"), cancellationToken: cts.Token));
             Assert.False(File.Exists(CachePath));
-            Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+            Assert.Empty(Directory.GetFiles(_directory, "*.tmp", SearchOption.AllDirectories));
         }
 
         private sealed class BlockingQuarantineLogger : ILogger, IDisposable
