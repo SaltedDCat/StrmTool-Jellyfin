@@ -2,8 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <AssemblyVersion>2.6.7</AssemblyVersion>
-    <FileVersion>2.6.7</FileVersion>
+    <AssemblyVersion>2.6.8</AssemblyVersion>
+    <FileVersion>2.6.8</FileVersion>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
 
