@@ -22,7 +22,7 @@ namespace StrmTool
             {
                 IsRegistered = false;
                 Console.Error.WriteLine(
-                    "[StrmTool] Warning: IMediaSourceManager service descriptor not found during plugin service registration; STRM audio playback support is inactive.");
+                    "[StrmTool] Warning: IMediaSourceManager service descriptor not found during plugin service registration; STRM playback optimizations are inactive.");
                 return;
             }
 

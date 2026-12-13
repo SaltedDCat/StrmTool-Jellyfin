@@ -362,6 +362,145 @@ public sealed class MediaInfoServiceTests
         Assert.Equal(0, updatePeopleCalls);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PlaybackChecksCurrentTargetEvenWhenFileStatsAreUnchanged(bool restrictDomains)
+    {
+        var directory = Directory.CreateTempSubdirectory("strmtool-playback-");
+        try
+        {
+            const string url = "https://example.invalid/movie.mkv?token=A";
+            var item = new TestVideo
+            {
+                Id = Guid.NewGuid(),
+                Path = Path.Combine(directory.FullName, "movie.STRM"),
+                IsShortcut = true,
+                ShortcutPath = url,
+                RunTimeTicks = 100,
+                Streams = new() { new() { Type = MediaStreamType.Video } }
+            };
+            bool? forwardedProbe = null;
+            int queries = 0;
+            var inner = Proxy<IMediaSourceManager>((method, args) =>
+            {
+                switch (method.Name)
+                {
+                    case nameof(IMediaSourceManager.GetMediaStreams):
+                        Assert.Equal(item.Id, args[0]);
+                        queries++;
+                        return item.Streams;
+                    case nameof(IMediaSourceManager.GetPlaybackMediaSources):
+                        Assert.Same(item, args[0]);
+                        forwardedProbe = (bool)args[2];
+                        return Task.FromResult<IReadOnlyList<MediaSourceInfo>>(Array.Empty<MediaSourceInfo>());
+                    default:
+                        throw new NotSupportedException(method.Name);
+                }
+            });
+            var config = new PluginConfiguration
+            {
+                RestrictStrmDomains = restrictDomains,
+                AllowedStrmDomains = new[] { "example.invalid" },
+                VerifyStrmContentHash = false
+            };
+            using var manager = new StrmMediaSourceManagerDecorator(inner, NullLogger.Instance, false, () => config);
+            async Task<bool?> Play(bool allow = true)
+            {
+                forwardedProbe = null;
+                await manager.GetPlaybackMediaSources(item, null, allow, true, CancellationToken.None);
+                return forwardedProbe; // null 表示域名策略在调用 Jellyfin 前已拦截请求。
+            }
+
+            const string prefix = "  #EXTM3U\n\n#EXTINF:120,Movie\n\t";
+            File.WriteAllText(item.Path, prefix + url);
+            var timestamp = File.GetLastWriteTimeUtc(item.Path);
+            Assert.False(await Play(false));
+            Assert.Equal(0, queries);
+            Assert.False(await Play());
+            Assert.Equal(1, queries);
+
+            File.WriteAllText(item.Path, prefix + url.Replace("token=A", "token=a"));
+            File.SetLastWriteTimeUtc(item.Path, timestamp);
+            Assert.True(await Play());
+            Assert.Equal(url, item.ShortcutPath);
+
+            bool? expected = restrictDomains ? null : true;
+            File.WriteAllText(item.Path, prefix + "https://other.invalid/movie.mkv");
+            Assert.Equal(expected, await Play());
+            File.WriteAllText(item.Path, prefix);
+            Assert.Equal(expected, await Play());
+            File.Delete(item.Path);
+            Assert.Equal(expected, await Play());
+
+            File.WriteAllText(item.Path, url);
+            item.ShortcutPath = null;
+            Assert.True(await Play());
+            item.ShortcutPath = url;
+            item.Path = Path.ChangeExtension(item.Path, ".mkv");
+            Assert.True(await Play());
+            Assert.Equal(1, queries);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Theory]
+    [InlineData(null, MediaStreamType.Video, false, false)]
+    [InlineData(0L, MediaStreamType.Video, false, false)]
+    [InlineData(-1L, MediaStreamType.Video, false, false)]
+    [InlineData(100L, MediaStreamType.Audio, false, true)]
+    [InlineData(100L, MediaStreamType.Subtitle, false, true)]
+    [InlineData(100L, MediaStreamType.Video, true, true)]
+    [InlineData(100L, null, false, true)]
+    public async Task IncompleteVideoKeepsNativeProbe(long? ticks, MediaStreamType? type, bool external, bool expectQuery)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".strm");
+        try
+        {
+            var item = new TestVideo
+            {
+                Id = Guid.NewGuid(),
+                Path = path,
+                IsShortcut = true,
+                ShortcutPath = "https://example.invalid/movie.mkv",
+                RunTimeTicks = ticks,
+                Width = 1920,
+                Height = 1080
+            };
+            File.WriteAllText(path, item.ShortcutPath);
+            bool queried = false;
+            bool? allow = null;
+            var inner = Proxy<IMediaSourceManager>((method, args) =>
+            {
+                switch (method.Name)
+                {
+                    case nameof(IMediaSourceManager.GetMediaStreams):
+                        queried = true;
+                        if (!type.HasValue)
+                            throw new IOException("Stream lookup failed");
+                        return new[] { new MediaStream { Type = type.Value, IsExternal = external } };
+                    case nameof(IMediaSourceManager.GetPlaybackMediaSources):
+                        allow = (bool)args[2];
+                        return Task.FromResult<IReadOnlyList<MediaSourceInfo>>(Array.Empty<MediaSourceInfo>());
+                    default:
+                        throw new NotSupportedException(method.Name);
+                }
+            });
+            using var manager = new StrmMediaSourceManagerDecorator(inner, NullLogger.Instance, false,
+                () => new PluginConfiguration { AllowedStrmDomains = new[] { "example.invalid" } });
+            await manager.GetPlaybackMediaSources(item, null, true, false, CancellationToken.None);
+            Assert.True(allow);
+            Assert.Equal(expectQuery, queried);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public async Task MediaSourceDecoratorRewritesStrmAudioAndSkipsRedundantPlaybackProbe()
     {
@@ -459,7 +598,12 @@ public sealed class MediaInfoServiceTests
             Assert.Equal("mp3", staticSource.Container);
             Assert.Equal(0, staticSource.DefaultAudioStreamIndex);
 
-            // ShortcutPath 缺失时回退读取 .strm 文件并写回内存 ShortcutPath
+            // 已保存目标不同，不能跳过探测。
+            audio.RunTimeTicks = 100;
+            await manager.GetPlaybackMediaSources(audio, null, true, true, CancellationToken.None);
+            Assert.True(capturedAllowProbe);
+
+            // 缺失目标时保留探测，仍回退读取 .strm 文件并写回内存 ShortcutPath
             audio.ShortcutPath = null;
             audio.IsShortcut = false;
             var playbackSource = Assert.Single(await manager.GetPlaybackMediaSources(
@@ -468,13 +612,21 @@ public sealed class MediaInfoServiceTests
                 allowMediaProbe: true,
                 enablePathSubstitution: true,
                 CancellationToken.None));
-            Assert.False(capturedAllowProbe);
+            Assert.True(capturedAllowProbe);
             Assert.Equal(fallbackFileUrl, playbackSource.Path);
             Assert.Equal(fallbackFileUrl, audio.ShortcutPath);
             Assert.True(audio.IsShortcut);
             Assert.Equal(MediaProtocol.Http, playbackSource.Protocol);
             Assert.True(playbackSource.IsRemote);
             Assert.True(playbackSource.SupportsDirectStream);
+
+            // 已保存目标匹配且信息完整时才跳过探测。
+            await manager.GetPlaybackMediaSources(audio, null, true, true, CancellationToken.None);
+            Assert.False(capturedAllowProbe);
+            audio.RunTimeTicks = null;
+            await manager.GetPlaybackMediaSources(audio, null, true, true, CancellationToken.None);
+            Assert.True(capturedAllowProbe);
+            audio.RunTimeTicks = 100;
 
             // 尚无音频流时保留 allowMediaProbe=true 兜底
             audio.Streams.Clear();

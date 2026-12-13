@@ -21,7 +21,7 @@ namespace StrmTool
     /// <summary>
     /// IMediaSourceManager 装饰器：
     /// 1. 为 .strm 封装的 Audio（及其他未被替换路径的 .strm 条目）将 MediaSourceInfo.Path/Protocol/IsRemote 替换为真实目标地址；
-    /// 2. 当 .strm 音频已具备提取好的音频流与有效目标地址时，跳过起播阶段重复触发的 FullRefresh 远程探测。
+    /// 2. 当 .strm 音视频目标未变、时长和主媒体流有效时，跳过起播阶段重复触发的 FullRefresh 远程探测。
     /// </summary>
     public class StrmMediaSourceManagerDecorator : IMediaSourceManager, IDisposable
     {
@@ -77,14 +77,20 @@ namespace StrmTool
             bool enablePathSubstitution,
             CancellationToken cancellationToken)
         {
-            if (!CanUseStrmItem(item))
-                return Array.Empty<MediaSourceInfo>();
+            if (StrmMediaInfoService.IsStrmFile(item?.Path))
+            {
+                // 复用域名检查读到的目标。即使文件长度和修改时间未变，链接也可能已经更换。
+                if (!CanUseStrmFile(item.Path, item.ShortcutPath, out var target))
+                    return Array.Empty<MediaSourceInfo>();
 
-            bool effectiveAllowProbe = ShouldAllowPlaybackProbe(item, allowMediaProbe);
+                if (allowMediaProbe && CanSkipPlaybackProbe(item, target))
+                    allowMediaProbe = false;
+            }
+
             var sources = await _inner.GetPlaybackMediaSources(
                 item,
                 user,
-                effectiveAllowProbe,
+                allowMediaProbe,
                 enablePathSubstitution,
                 cancellationToken).ConfigureAwait(false);
             return PrepareSources(item, sources);
@@ -198,50 +204,44 @@ namespace StrmTool
             CancellationToken cancellationToken)
         {
             if (StrmMediaInfoService.IsStrmFile(mediaSource?.Path) &&
-                !CanUseStrmFile(mediaSource.Path, null))
+                !CanUseStrmFile(mediaSource.Path, null, out _))
                 return Task.CompletedTask;
 
             return _inner.AddMediaInfoWithProbe(mediaSource, isAudio, cacheKey, addProbeDelay, isLiveStream, cancellationToken);
         }
 
-        internal bool ShouldAllowPlaybackProbe(BaseItem item, bool allowMediaProbe)
+        // 参考 Jellyfin-FastSTRM 的起播判定。不要在比较前用磁盘目标回填 ShortcutPath，
+        // 否则旧媒体流可能被误认为属于刚换过的链接。
+        private bool CanSkipPlaybackProbe(BaseItem item, string target)
         {
-            if (!allowMediaProbe || item == null || !StrmMediaInfoService.IsStrmFile(item.Path))
-            {
-                return allowMediaProbe;
-            }
+            if (item.RunTimeTicks is not > 0 ||
+                item.MediaType is not (MediaType.Video or MediaType.Audio) ||
+                string.IsNullOrWhiteSpace(item.ShortcutPath))
+                return false;
 
-            if (item.MediaType != MediaType.Audio)
-            {
-                return allowMediaProbe;
-            }
+            // 关闭域名限制时尚未读盘，仍须核对目标。
+            target ??= StrmPathHelper.ReadStrmTargetPath(item.Path, _logger);
+            if (!string.Equals(target, item.ShortcutPath, StringComparison.Ordinal))
+                return false;
 
-            if (string.IsNullOrWhiteSpace(ResolveStrmTargetPath(item)))
-            {
-                return true;
-            }
-
+            var primaryType = item.MediaType == MediaType.Video ? MediaStreamType.Video : MediaStreamType.Audio;
             try
             {
-                var streams = _inner.GetMediaStreams(item.Id);
-                if (streams != null && streams.Any(s => s.Type == MediaStreamType.Audio))
-                {
-                    return false;
-                }
+                return _inner.GetMediaStreams(item.Id)?.Any(s => s.Type == primaryType && !s.IsExternal) == true;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger?.LogDebug(ex, "Failed to check existing media streams for {Path}", item.Path);
+                return false;
             }
-
-            return true;
         }
 
         private bool CanUseStrmItem(BaseItem item) =>
-            !StrmMediaInfoService.IsStrmFile(item?.Path) || CanUseStrmFile(item.Path, item.ShortcutPath);
+            !StrmMediaInfoService.IsStrmFile(item?.Path) || CanUseStrmFile(item.Path, item.ShortcutPath, out _);
 
-        private bool CanUseStrmFile(string path, string shortcut)
+        private bool CanUseStrmFile(string path, string shortcut, out string target)
         {
+            target = null;
             var config = _getConfig();
             if (!config.RestrictStrmDomains)
                 return true;
@@ -252,7 +252,8 @@ namespace StrmTool
                 (!string.IsNullOrWhiteSpace(shortcut) && !StrmPathHelper.IsTargetAllowed(shortcut, config)))
                 return false;
 
-            return StrmPathHelper.IsTargetAllowed(StrmPathHelper.ReadStrmTargetPath(path, _logger), config);
+            target = StrmPathHelper.ReadStrmTargetPath(path, _logger);
+            return StrmPathHelper.IsTargetAllowed(target, config);
         }
 
         private bool IsSourceAllowed(BaseItem item, MediaSourceInfo source) =>

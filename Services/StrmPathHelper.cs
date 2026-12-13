@@ -106,7 +106,7 @@ namespace StrmTool
         private static bool IsSeparator(char c) => c == '/' || c == '\\';
 
         /// <summary>
-        /// 读取 strm 文件中首个非空白行作为目标地址（含路径遍历安全检查）。
+        /// 读取 strm 文件中首个非空、非注释行作为目标地址（含路径遍历安全检查）。
         /// 文件不存在、无有效内容或读取失败时返回空字符串。
         /// </summary>
         internal static string ReadStrmTargetPath(string strmFilePath, ILogger logger = null)
@@ -120,8 +120,9 @@ namespace StrmTool
             {
                 foreach (var line in File.ReadLines(strmFilePath))
                 {
-                    var sourcePath = line.Trim();
-                    if (!string.IsNullOrWhiteSpace(sourcePath))
+                    // 与 Jellyfin ProbeProvider.FetchShortcutInfo 使用相同的目标，避免检查到注释行。
+                    var sourcePath = line.Replace("\t", string.Empty, StringComparison.Ordinal).Trim();
+                    if (sourcePath.Length > 0 && !sourcePath.StartsWith('#'))
                     {
                         // 安全验证：检查路径遍历攻击
                         if (MediaInfoCache.ContainsPathTraversal(sourcePath))
