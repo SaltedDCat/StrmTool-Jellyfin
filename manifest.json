@@ -2,8 +2,8 @@
   {
     "guid": "6107fc8c-883a-4171-b70e-7590658706b9",
     "name": "StrmTool",
-    "description": "从 strm 文件中提取媒体技术信息（编解码器、分辨率、字幕），支持本地缓存、元数据防重置及 STRM 音乐播放与外挂歌词。",
-    "overview": "预提取 strm 媒体技术信息，加速起播速度，支持本地缓存与 STRM 音乐播放",
+    "description": "从 STRM 文件中提取并缓存媒体技术信息，支持元数据恢复、音乐直连播放、外挂歌词及 Trickplay 进度条预览。",
+    "overview": "预提取 STRM 媒体信息，加速起播，支持音乐播放与 Trickplay 预览图复用",
     "owner": "SaltedDCat",
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/SaltedDCat/StrmTool-Jellyfin/main/thumb.png",
