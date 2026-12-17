@@ -113,6 +113,50 @@ def check_replacement(api, server, base_tile, expected_jpeg):
     print("Verified same-name replacements for sidecar and internal storage, and ordinary deletion.")
 
 
+def check_merged_versions(api, server):
+    """Reproduce the missing streams with auto-extraction off and the local file as primary."""
+    config_url = f"/Plugins/{GUID}/Configuration"
+    config = json.loads(api(config_url))
+    config["EnableAutoExtract"] = False
+    api(config_url, config)
+    primary = "/media/Primary.mp4"
+    versions = ["/media/CloudA.strm", "/media/CloudB.strm"]
+    docker("exec", server, "cp", "/tmp/video.mp4", primary)
+    for path in versions:
+        docker("exec", server, "cp", "/media/Preview.strm", path)
+    api("/Library/Refresh", {})
+
+    def movies():
+        items = json.loads(api("/Items?Recursive=true&IncludeItemTypes=Movie&Fields=Path,MediaStreams"))["Items"]
+        return {item["Path"]: item for item in items}
+
+    def scanned():
+        found = movies()
+        if all(path in found for path in versions) and found.get(primary, {}).get("MediaStreams"):
+            return found
+
+    found = wait_for(scanned)
+    assert all(not found[path].get("MediaStreams") for path in versions)
+    ids = [found[path]["Id"] for path in [primary, *versions]]
+    api("/Videos/MergeVersions?ids=" + ",".join(ids), {})
+    visible = movies()
+    assert primary in visible and all(path not in visible for path in versions)
+    task = next(t for t in json.loads(api("/ScheduledTasks")) if t["Key"] == "StrmToolTask")
+    api("/ScheduledTasks/Running/" + task["Id"], {})
+
+    def extracted():
+        for item_id in ids[1:]:
+            item = json.loads(api("/Items/" + item_id))
+            if not item.get("RunTimeTicks") or not any(s["Type"] == "Video" for s in item.get("MediaStreams", [])):
+                return False
+        return True
+
+    wait_for(extracted)
+    for path in versions:
+        docker("exec", server, "test", "-s", "/media/strmmeta/" + Path(path).stem + ".strmtool-json")
+    print("Verified media streams, runtime and separate caches for two merged STRM versions.")
+
+
 def run(server, files, repository):
     def address():
         return "http://" + docker("port", server, "8096/tcp").splitlines()[0]
@@ -207,6 +251,7 @@ def run(server, files, repository):
         playback = json.loads(api(f"/Items/{source_id}/PlaybackInfo", {}))
         assert any(s["Path"] == "http://localhost:9080/video.mp4" for s in playback["MediaSources"])
         check_replacement(api, server, layout + "/0.jpg", (path / "0.jpg").read_bytes())
+        check_merged_versions(api, server)
         print("Verified active plugin, remote playback source, manifest, HLS playlist and JPEG bytes.")
 
 

@@ -39,6 +39,10 @@ namespace StrmTool
             {
                 Recursive = true,
                 IsVirtualItem = false,
+                // 合并版本与同目录副版本都要按各自的路径、ID 提取，不能按展示键折叠。
+                IncludeAlternateVersions = true,
+                IncludeOwnedItems = true,
+                GroupByPresentationUniqueKey = false,
                 IncludeItemTypes = new[]
                 {
                     BaseItemKind.Movie,
@@ -55,6 +59,8 @@ namespace StrmTool
                 cancellationToken.ThrowIfCancellationRequested();
                 return items
                     .Where(i => i != null && !string.IsNullOrWhiteSpace(i.Path) && StrmMediaInfoService.IsStrmFile(i.Path))
+                    // Jellyfin 12.1 的同目录副版本带 OwnerId。保留原查询可见的附加内容，排除堆叠分段等其他从属文件。
+                    .Where(i => i.OwnerId == Guid.Empty || i.ExtraType.HasValue || i is Video { PrimaryVersionId: not null })
                     .GroupBy(i => i.Path, StrmPathHelper.PathComparer)
                     .Select(g => g.First())
                     .ToList();
