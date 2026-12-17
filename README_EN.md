@@ -35,6 +35,23 @@
 ### 5. 📦 Batch Cache Export & Offline Restore Tasks
 - Provides dedicated **Export Cache** and **Restore from Cache** scheduled tasks (100% local disk operations with zero remote network requests), ideal for initializing caches on existing libraries or restoring all media specs after a server migration or library rebuild.
 
+### 6. STRM timeline previews (Trickplay)
+
+StrmTool integrates preview reading and preservation from [STRM Trickplay](https://github.com/SaltedDCat/jellyfin-plugin-strm-trickplay/tree/5a4f57c21f84e92d60163442f3277a0879455308). Disable the standalone plugin and restart Jellyfin when using a build with this feature to avoid handling the same folders twice. The published v2.6.9 release predates this integration.
+
+```text
+Movies/
+├── Film.strm
+└── Film.trickplay/
+    └── 320 - 10x10/
+        ├── 0.jpg
+        └── 1.jpg
+```
+
+- **Use existing images.** Use a client with Trickplay support and match the server's sample interval to the original extraction interval. Library extraction and saving images alongside media can stay disabled. Preview requests read existing sheets without fetching the remote video to generate new ones.
+- **Sheet layout.** Each frame in `320 - 10x10` is 320 pixels wide. Each JPEG has 10 columns and 10 rows, including the last sheet. Use regular directories and files numbered consecutively from `0.jpg`. Missing numbers, empty files or inconsistent first-sheet dimensions invalidate that layout. Multiple widths are supported. For each width, the folder beside the STRM takes precedence over server storage. Unknown durations use the full grid. After changing images, allow about 30 seconds and reopen playback.
+- **Replace a local video.** With the plugin active, create a matching `.strm` beside the video, keeping the year and version suffix. Then move the video away and scan the library. During cleanup, StrmTool preserves the matching `.trickplay` folder and moves internal sheets to the new item's server directory without overwriting existing files. Ordinary deletions still use Jellyfin cleanup. Previously deleted images cannot be recovered.
+
 ---
 
 ## 📦 Installation

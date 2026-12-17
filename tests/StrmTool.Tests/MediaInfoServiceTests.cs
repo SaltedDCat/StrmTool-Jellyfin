@@ -21,7 +21,7 @@ using Xunit;
 
 namespace StrmTool.Tests;
 
-public sealed class MediaInfoServiceTests
+public sealed partial class MediaInfoServiceTests
 {
     [Theory]
     [InlineData("https://media.example/movie", "", false)]

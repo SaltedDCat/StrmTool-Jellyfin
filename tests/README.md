@@ -32,3 +32,14 @@ node --test tests/config-page.test.cjs
 ```
 
 使用真实页面脚本和模拟 DOM/API，覆盖配置加载失败与重试、未保存修改保护、异步响应顺序、刷新延迟上限，以及保存失败重试。此验证不替代真实浏览器中的页面显示和 Jellyfin API 集成测试。
+
+## STRM 进度条预览集成测试
+
+在安装了 Docker、Python 3 和 .NET 10 SDK 的环境中从仓库根目录运行以下命令。
+
+```sh
+dotnet build StrmTool.csproj -c Release
+python3 -B tests/trickplay_playback.py
+```
+
+也可用 `--archive release-files/StrmTool.zip` 测试已打包的 ZIP。脚本启动临时 Jellyfin 12.1 和本地 HTTP 服务，从临时插件仓库安装 StrmTool，重启并保留域名限制，仅允许测试媒体主机 `localhost`。它检查播放源、预览清单、HLS 和 JPEG 内容、越界请求、同名替换时的两种存储位置及普通删除，最后移除测试容器。

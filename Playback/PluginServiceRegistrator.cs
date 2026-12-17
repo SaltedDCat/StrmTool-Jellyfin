@@ -1,63 +1,58 @@
 using System;
 using System.Linq;
 using MediaBrowser.Controller;
+using MediaBrowser.Controller.Configuration;
+using MediaBrowser.Controller.Drawing;
+using MediaBrowser.Controller.IO;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
+using MediaBrowser.Controller.Trickplay;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using StrmTool.Trickplay;
 
 namespace StrmTool
 {
-    /// <summary>
-    /// 注册 IMediaSourceManager 装饰器，修复 Jellyfin 仅对 Video 处理 .strm ShortcutPath 而遗漏 Audio 的问题。
-    /// </summary>
     public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         public static bool IsRegistered { get; private set; }
 
-        public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
+        public void RegisterServices(IServiceCollection services, IServerApplicationHost applicationHost)
         {
-            var existingDescriptor = serviceCollection.LastOrDefault(d => d.ServiceType == typeof(IMediaSourceManager));
-            if (existingDescriptor == null)
-            {
-                IsRegistered = false;
-                Console.Error.WriteLine(
-                    "[StrmTool] Warning: IMediaSourceManager service descriptor not found during plugin service registration; STRM playback optimizations are inactive.");
-                return;
-            }
+            IsRegistered = Decorate<IMediaSourceManager>(services, (sp, inner, ownsInner) =>
+                new StrmMediaSourceManagerDecorator(inner, sp.GetRequiredService<ILogger<StrmMediaSourceManagerDecorator>>(), ownsInner));
 
-            serviceCollection.Remove(existingDescriptor);
-            bool ownsInner = existingDescriptor.ImplementationInstance == null;
-            serviceCollection.Add(new ServiceDescriptor(
-                typeof(IMediaSourceManager),
-                sp =>
-                {
-                    var inner = ResolveDescriptor(sp, existingDescriptor);
-                    var logger = sp.GetRequiredService<ILogger<StrmMediaSourceManagerDecorator>>();
-                    return new StrmMediaSourceManagerDecorator(inner, logger, ownsInner);
-                },
-                existingDescriptor.Lifetime));
-            IsRegistered = true;
+            // Resolve ILibraryManager only at request time to avoid a startup dependency cycle.
+            Decorate<IPathManager>(services, (sp, inner, _) => new ReplacementPathManager(inner,
+                (path, type) => sp.GetRequiredService<ILibraryManager>().GetNewItemId(path, type),
+                sp.GetRequiredService<ILogger<ReplacementPathManager>>()));
+            Decorate<ITrickplayManager>(services, (sp, inner, _) =>
+            {
+                var reader = new SidecarReader(sp.GetRequiredService<IImageEncoder>(),
+                    sp.GetRequiredService<IServerConfigurationManager>(), sp.GetRequiredService<IPathManager>(),
+                    sp.GetRequiredService<IMemoryCache>(), sp.GetRequiredService<ILogger<SidecarReader>>());
+                return new SidecarManager(inner, reader, id => sp.GetRequiredService<ILibraryManager>().GetItemById(id));
+            });
         }
 
-        private static IMediaSourceManager ResolveDescriptor(IServiceProvider serviceProvider, ServiceDescriptor descriptor)
+        private static bool Decorate<T>(IServiceCollection services, Func<IServiceProvider, T, bool, T> decorate)
+            where T : class
         {
-            if (descriptor.ImplementationInstance is IMediaSourceManager instance)
+            var existing = services.LastOrDefault(d => !d.IsKeyedService && d.ServiceType == typeof(T));
+            if (existing == null)
             {
-                return instance;
+                Console.Error.WriteLine($"[StrmTool] Warning: {typeof(T).Name} not registered; skipping its decorator.");
+                return false;
             }
 
-            if (descriptor.ImplementationFactory != null)
+            services[services.IndexOf(existing)] = ServiceDescriptor.Describe(typeof(T), sp =>
             {
-                return (IMediaSourceManager)descriptor.ImplementationFactory(serviceProvider);
-            }
-
-            if (descriptor.ImplementationType != null)
-            {
-                return (IMediaSourceManager)ActivatorUtilities.CreateInstance(serviceProvider, descriptor.ImplementationType);
-            }
-
-            throw new InvalidOperationException("Unable to resolve inner IMediaSourceManager service descriptor.");
+                var inner = existing.ImplementationInstance ?? existing.ImplementationFactory?.Invoke(sp)
+                    ?? ActivatorUtilities.CreateInstance(sp, existing.ImplementationType);
+                return decorate(sp, (T)inner, existing.ImplementationInstance == null);
+            }, existing.Lifetime);
+            return true;
         }
     }
 }
