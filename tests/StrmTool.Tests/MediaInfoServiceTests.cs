@@ -755,6 +755,65 @@ public sealed partial class MediaInfoServiceTests
     }
 
     [Fact]
+    public void LibraryQueryKeepsDistinctStrmVersionsButSkipsOwnedParts()
+    {
+        var primary = new TestVideo { Id = Guid.NewGuid(), Path = "/tv/S01E01.mkv" };
+        var merged = new TestVideo
+        {
+            Id = Guid.NewGuid(), PrimaryVersionId = primary.Id, Path = "/tv/S01E01.strm115.strm"
+        };
+        var local = new TestVideo
+        {
+            Id = Guid.NewGuid(), OwnerId = primary.Id, PrimaryVersionId = primary.Id, Path = "/tv/S01E01.other.STRM"
+        };
+        var part = new TestVideo { OwnerId = primary.Id, Path = "/tv/S01E01.part2.strm" };
+        InternalItemsQuery query = null;
+        var library = Proxy<ILibraryManager>((method, args) =>
+        {
+            query = (InternalItemsQuery)args[0];
+            return new List<BaseItem> { primary, merged, local, part, merged };
+        });
+        var service = new StrmMediaInfoService(library, null, null, NullLogger.Instance);
+
+        var items = service.GetAllStrmItems(CancellationToken.None);
+
+        Assert.True(query.IncludeAlternateVersions);
+        Assert.True(query.IncludeOwnedItems);
+        Assert.False(query.GroupByPresentationUniqueKey);
+        Assert.Equal(2, items.Count);
+        Assert.Contains(merged, items);
+        Assert.Contains(local, items);
+    }
+
+    [Fact]
+    public void LibraryScanDetectsAddedStrmVersionByItsOwnId()
+    {
+        EventHandler<ItemChangeEventArgs> added = null;
+        var library = Proxy<ILibraryManager>((method, args) =>
+        {
+            if (method.Name == "add_ItemAdded")
+                added += (EventHandler<ItemChangeEventArgs>)args[0];
+            if (method.Name == "remove_ItemAdded")
+                added -= (EventHandler<ItemChangeEventArgs>)args[0];
+            return null;
+        });
+        var config = new PluginConfiguration { EnableAutoExtract = true };
+        using var listener = new LibraryScanListener(library, NullLogger.Instance, config);
+        var detected = new List<Guid>();
+        listener.StrmFileDetected += (_, item) => detected.Add(item.Id);
+        var primary = new TestVideo { Id = Guid.NewGuid(), Path = "/tv/S01E01.mkv" };
+        var alternate = new TestVideo
+        {
+            Id = Guid.NewGuid(), PrimaryVersionId = primary.Id, Path = "/tv/S01E01.strm115.strm"
+        };
+
+        added(library, new ItemChangeEventArgs { Item = primary });
+        added(library, new ItemChangeEventArgs { Item = alternate });
+
+        Assert.Equal(alternate.Id, Assert.Single(detected));
+    }
+
+    [Fact]
     public void LibraryQueryIncludesMusicVideos()
     {
         var video = new TestVideo { Path = "/music/clip.strm" };

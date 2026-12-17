@@ -21,7 +21,8 @@ dotnet test tests/StrmTool.Tests/StrmTool.Tests.csproj
 - 媒体流合并保留外挂字幕/音轨、避免索引冲突，并同步默认视频流与字幕标志。
 - STRM 换源后，开启、禁用或绕过缓存均写回新探测的技术元数据。
 - 起播时仅对时长有效、主媒体流齐全且目标匹配的 STRM 音视频跳过探测，覆盖换链、注释、域名限制和流查询失败。
-- 批量查询包含音乐视频，提取任务并发进度保持单调。
+- 批量查询包含音乐视频、合并版本与同目录副版本，按路径去重并排除堆叠分段。新增 STRM 副版本按自己的 ID 触发自动提取。
+- 提取任务并发进度保持单调。
 
 这些是本地缓存、任务、媒体服务与配置回归测试，不替代 Jellyfin 集成测试或真实 NAS 压力测试。
 
@@ -42,4 +43,4 @@ dotnet build StrmTool.csproj -c Release
 python3 -B tests/trickplay_playback.py
 ```
 
-也可用 `--archive release-files/StrmTool.zip` 测试已打包的 ZIP。脚本启动临时 Jellyfin 12.1 和本地 HTTP 服务，从临时插件仓库安装 StrmTool，重启并保留域名限制，仅允许测试媒体主机 `localhost`。它检查播放源、预览清单、HLS 和 JPEG 内容、越界请求、同名替换时的两种存储位置及普通删除，最后移除测试容器。
+也可用 `--archive release-files/StrmTool.zip` 测试已打包的 ZIP。脚本启动临时 Jellyfin 12.1 和本地 HTTP 服务，从临时插件仓库安装 StrmTool，重启并保留域名限制，仅允许测试媒体主机 `localhost`。它检查播放源、预览清单、HLS 和 JPEG 内容、越界请求、同名替换时的两种存储位置及普通删除，还会关闭自动提取，将两个 STRM 合并到一个本地视频下，运行提取任务，验证两个副版本各自的时长、视频流与缓存文件。测试结束后移除容器。
