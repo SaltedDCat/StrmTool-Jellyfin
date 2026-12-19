@@ -60,6 +60,8 @@
 
 > ⚠️ **版本要求**：当前版本（`v2.7.4`）专为 **Jellyfin 12.1.0**（基于 .NET 10）构建，不兼容 Jellyfin 10.11.x 或更早版本。请根据你的 Jellyfin 服务端版本下载对应版本的插件。
 
+> **从 v2.7.3 升级到 v2.7.4 时，请重启 Jellyfin 进程。** Docker 用户请重启容器。控制台的重启操作可能保留旧版补丁，即使插件已显示为 `Active`。在本次启动日志中查找 `Enabled STRM exclusion from video external audio discovery`，确认已启用过滤后再扫描媒体库。
+
 ### 方式一：添加插件存储库在线安装（推荐，支持后台更新）
 
 1. 进入 **Jellyfin 控制台 → 插件**，点击页面右上角的 **「管理存储库」** 按钮。
