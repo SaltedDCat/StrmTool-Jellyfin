@@ -217,6 +217,10 @@ def run(server, files, repository):
         (path / "Preview.nfo").write_text("<movie><title>Preview</title><runtime>1</runtime></movie>")
         docker("cp", str(path / "Preview.nfo"), server + ":/media/Preview.nfo")
         docker("exec", server, "cp", "/media/Preview.strm", "/media/NoPreviews.strm")
+        docker("exec", server, "mkdir", "-p", "/media/strmmeta")
+        subtitle = path / "Preview.en.srt"
+        subtitle.write_text("1\n00:00:01,000 --> 00:00:03,000\nStrmTool subtitle test\n\n")
+        docker("cp", str(subtitle), server + ":/media/strmmeta/Preview.en.srt")
         api("/Library/VirtualFolders?name=Tests&paths=/media&collectionType=movies&refreshLibrary=true",
             {"LibraryOptions": {"EnableTrickplayImageExtraction": False, "SaveTrickplayWithMedia": False}})
 
@@ -250,6 +254,12 @@ def run(server, files, repository):
 
         playback = json.loads(api(f"/Items/{source_id}/PlaybackInfo", {}))
         assert any(s["Path"] == "http://localhost:9080/video.mp4" for s in playback["MediaSources"])
+        source = next(s for s in playback["MediaSources"] if s["Path"] == "http://localhost:9080/video.mp4")
+        subtitles = [s for s in source["MediaStreams"] if s["Type"] == "Subtitle" and s["IsExternal"]]
+        assert len(subtitles) == 1, source
+        stream = subtitles[0]["Index"]
+        assert b"StrmTool subtitle test" in api(f"/Videos/{source_id}/{source['Id']}/Subtitles/{stream}/Stream.srt")
+        print("Verified strmmeta subtitle discovery and subtitle delivery.", flush=True)
         check_replacement(api, server, layout + "/0.jpg", (path / "0.jpg").read_bytes())
         check_merged_versions(api, server)
         print("Verified active plugin, remote playback source, manifest, HLS playlist and JPEG bytes.")

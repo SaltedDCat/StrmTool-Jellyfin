@@ -3,9 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
-using HarmonyLib;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.IO;
@@ -35,31 +33,46 @@ internal static class StrmSubtitlePatch
         }
     }
 
-    internal static void Apply(Type resolver, ILogger logger)
-    {
-        // Harmony emits non-collectible code. Jellyfin's collectible PluginLoadContext
-        // cannot supply its assembly to that code. Load the bundled dependency before
-        // JIT-compiling any method with Harmony references.
-        if (!AssemblyLoadContext.Default.Assemblies.Any(a => a.GetName().Name == "0Harmony"))
-        {
-            using var resource = typeof(StrmSubtitlePatch).Assembly.GetManifestResourceStream("StrmTool.0Harmony.dll");
-            AssemblyLoadContext.Default.LoadFromStream(resource);
-        }
+    private static readonly Lazy<Assembly> HarmonyAssembly = new(LoadHarmony);
 
-        Patch(resolver, logger);
+    private static Assembly LoadHarmony()
+    {
+        // Generated Harmony code cannot reference Jellyfin's collectible plugin context.
+        // Older MonoMod builds (e.g. Harmony 2.3.3) cannot emit locals on .NET 10.
+        var existing = AssemblyLoadContext.Default.Assemblies.FirstOrDefault(a => a.GetName().Name == "0Harmony");
+        if (existing?.GetName().Version is { Major: 2 } version && version >= new Version(2, 4, 2, 0))
+            return existing;
+
+        var context = new AssemblyLoadContext("StrmTool.Harmony");
+        using var resource = typeof(StrmSubtitlePatch).Assembly.GetManifestResourceStream("StrmTool.0Harmony.dll")
+            ?? throw new InvalidOperationException("Embedded Harmony dependency is missing");
+        return context.LoadFromStream(resource);
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Patch(Type resolver, ILogger logger)
+    internal static void Apply(Type resolver, ILogger logger)
     {
+        var assembly = HarmonyAssembly.Value;
+        // Resolve MonoMod's generated IL proxy against the same Harmony instance.
+        using var scope = AssemblyLoadContext.EnterContextualReflection(assembly);
+        logger.LogInformation("Using {Harmony} for strmmeta subtitles", assembly.FullName);
+
+        // A compile-time reference would force the CLR to bind to >= 2.4.3 before
+        // running this method. Bind the public Harmony 2 API on the selected assembly.
+        var harmony = assembly.GetType("HarmonyLib.Harmony", true);
+        var method = assembly.GetType("HarmonyLib.HarmonyMethod", true);
         var target = resolver.BaseType.GetMethod("GetExternalFiles", new[] { typeof(Video), typeof(IDirectoryService), typeof(bool) })
             ?? throw new MissingMethodException(resolver.FullName, "GetExternalFiles");
+        var info = harmony.GetMethod("GetPatchInfo", new[] { typeof(MethodBase) })?.Invoke(null, new object[] { target });
+        if (info?.GetType().GetProperty("Owners")?.GetValue(info) is IEnumerable<string> owners && owners.Contains(Owner))
+            return;
+
+        var patch = harmony.GetMethod("Patch", new[] { typeof(MethodBase), method, method, method, method })
+            ?? throw new MissingMethodException(harmony.FullName, "Patch");
+        var prefix = typeof(StrmSubtitlePatch).GetMethod(nameof(Prefix), BindingFlags.NonPublic | BindingFlags.Static);
         _subtitleResolver = resolver;
         _logger = logger;
-        if (Harmony.GetPatchInfo(target)?.Owners.Contains(Owner) != true)
-        {
-            new Harmony(Owner).Patch(target, prefix: new HarmonyMethod(typeof(StrmSubtitlePatch), nameof(Prefix)));
-        }
+        patch.Invoke(Activator.CreateInstance(harmony, Owner),
+            new object[] { target, Activator.CreateInstance(method, prefix), null, null, null });
     }
 
     private static void Prefix(object __instance, Video __0, ref IDirectoryService __1)
