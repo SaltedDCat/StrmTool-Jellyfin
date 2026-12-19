@@ -60,6 +60,8 @@ Movies/
 
 > ⚠️ **Compatibility**: Version `v2.7.4` is built specifically for **Jellyfin 12.1.0** (.NET 10). Compatibility with Jellyfin 10.11.x or earlier versions is not supported. Please choose the plugin build matching your Jellyfin server version.
 
+> **Restart the Jellyfin process when upgrading from v2.7.3 to v2.7.4.** For Docker installations, restart the container. A dashboard restart can leave the old patch in memory even when the plugin shows as `Active`. Before scanning your library, look for `Enabled STRM exclusion from video external audio discovery` in the latest startup log to confirm that filtering is active.
+
 ### Method 1: Install via Jellyfin Plugin Repository (Recommended, Supports Updates)
 
 1. Go to **Jellyfin Dashboard → Plugins** and click **Manage Repositories** in the top-right corner.
