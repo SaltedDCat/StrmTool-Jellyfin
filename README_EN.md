@@ -4,7 +4,7 @@
 
 **StrmTool** is a `.strm` media enhancement plugin built for Jellyfin. By pre-extracting technical media information (video codec, resolution, HDR, audio tracks, subtitles, etc.), persisting local caches, protecting metadata from being reset, and enabling direct playback for `.strm` audio files, it dramatically improves library presentation and playback startup speed for cloud and remote media streams.
 
-> **Current Version**: `v2.7.3` (Targets **Jellyfin 12.1.0** / .NET 10; for Emby servers, see [StrmTool for Emby](https://github.com/jinlin-teck/StrmTool))
+> **Current Version**: `v2.7.4` (Targets **Jellyfin 12.1.0** / .NET 10; for Emby servers, see [StrmTool for Emby](https://github.com/jinlin-teck/StrmTool))
 >
 > **Recommended Companion**: Need to batch-generate `.strm` files from OpenList / Alist cloud drives? Check out my companion project [openlist-strm](https://github.com/jinlin-teck/openlist-strm) — a lightweight `.strm` generator service with WebUI that pairs seamlessly with this plugin.
 
@@ -13,6 +13,7 @@
 ## ✨ Key Features
 
 ### 1. 🚀 Pre-Extraction & Instant Playback Startup
+- **Avoid repeated video probes.** When `Film.mkv` and `Film.strm115.strm` share a folder, the plugin excludes `.strm` from external audio candidates for videos. Unchanged videos keep their original filenames and versions. Jellyfin continues to detect real audio tracks. No configuration is needed.
 - **Automatic Background Extraction**: Automatically extracts video/audio codecs, resolution, frame rate, bitrate, audio channels, and embedded/external subtitles when new `.strm` files are added to the library. Media badges (`4K`, `HEVC`, `Dolby Vision`, `Atmos`, etc.) show up immediately on item detail pages.
 - **Faster playback startup** inspired by [Jellyfin-FastSTRM](https://github.com/mmyysnd/Jellyfin-FastSTRM). For video and audio, StrmTool skips the remote probe when the first nonblank, non-comment target in the `.strm` file exactly matches the saved `ShortcutPath`, the duration is positive, and the library has a matching embedded video or audio stream. If the target changes, data is incomplete, or the stream lookup fails, Jellyfin can probe as usual. Domain restrictions still apply.
 - **Full Media Type Coverage**: Supports Movies, Episodes, Music Videos, and Audio `.strm` items.
@@ -57,7 +58,7 @@ Movies/
 
 ## 📦 Installation
 
-> ⚠️ **Compatibility**: Version `v2.7.3` is built specifically for **Jellyfin 12.1.0** (.NET 10). Compatibility with Jellyfin 10.11.x or earlier versions is not supported. Please choose the plugin build matching your Jellyfin server version.
+> ⚠️ **Compatibility**: Version `v2.7.4` is built specifically for **Jellyfin 12.1.0** (.NET 10). Compatibility with Jellyfin 10.11.x or earlier versions is not supported. Please choose the plugin build matching your Jellyfin server version.
 
 ### Method 1: Install via Jellyfin Plugin Repository (Recommended, Supports Updates)
 

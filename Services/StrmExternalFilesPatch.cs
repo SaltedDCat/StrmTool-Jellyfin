@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
+using Emby.Naming.ExternalFiles;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.IO;
@@ -11,12 +12,13 @@ using Microsoft.Extensions.Logging;
 
 namespace StrmTool;
 
-// GetExternalFiles is shared by subtitle discovery and Jellyfin's change detection.
-// Wrap only this invocation so the library's directory cache never gains extra files.
-internal static class StrmSubtitlePatch
+// Both resolvers inherit the same video overload. Keep changes local to each
+// invocation so the library's shared directory cache and other resolvers are untouched.
+internal static class StrmExternalFilesPatch
 {
     private const string Owner = "StrmTool.StrmMetaSubtitles";
     private static Type _subtitleResolver;
+    private static Type _audioResolver;
     private static ILogger _logger;
 
     public static void Install(ILogger logger)
@@ -24,12 +26,15 @@ internal static class StrmSubtitlePatch
         try
         {
             var resolver = Type.GetType("MediaBrowser.Providers.MediaInfo.SubtitleResolver, MediaBrowser.Providers", true);
-            Apply(resolver, logger);
+            var audio = resolver.Assembly.GetType("MediaBrowser.Providers.MediaInfo.AudioResolver");
+            Apply(resolver, audio, logger);
             logger.LogInformation("Enabled strmmeta subtitle discovery");
+            if (_audioResolver != null)
+                logger.LogInformation("Enabled STRM exclusion from video external audio discovery");
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Could not enable strmmeta subtitles. Native subtitle scanning remains available");
+            logger.LogWarning(ex, "Could not patch video external file discovery. Native scanning remains available");
         }
     }
 
@@ -44,17 +49,17 @@ internal static class StrmSubtitlePatch
             return existing;
 
         var context = new AssemblyLoadContext("StrmTool.Harmony");
-        using var resource = typeof(StrmSubtitlePatch).Assembly.GetManifestResourceStream("StrmTool.0Harmony.dll")
+        using var resource = typeof(StrmExternalFilesPatch).Assembly.GetManifestResourceStream("StrmTool.0Harmony.dll")
             ?? throw new InvalidOperationException("Embedded Harmony dependency is missing");
         return context.LoadFromStream(resource);
     }
 
-    internal static void Apply(Type resolver, ILogger logger)
+    internal static void Apply(Type resolver, Type audioResolver, ILogger logger)
     {
         var assembly = HarmonyAssembly.Value;
         // Resolve MonoMod's generated IL proxy against the same Harmony instance.
         using var scope = AssemblyLoadContext.EnterContextualReflection(assembly);
-        logger.LogInformation("Using {Harmony} for strmmeta subtitles", assembly.FullName);
+        logger.LogInformation("Using {Harmony} for video external file discovery", assembly.FullName);
 
         // A compile-time reference would force the CLR to bind to >= 2.4.3 before
         // running this method. Bind the public Harmony 2 API on the selected assembly.
@@ -68,11 +73,37 @@ internal static class StrmSubtitlePatch
 
         var patch = harmony.GetMethod("Patch", new[] { typeof(MethodBase), method, method, method, method })
             ?? throw new MissingMethodException(harmony.FullName, "Patch");
-        var prefix = typeof(StrmSubtitlePatch).GetMethod(nameof(Prefix), BindingFlags.NonPublic | BindingFlags.Static);
+        object Hook(string name) => Activator.CreateInstance(method,
+            typeof(StrmExternalFilesPatch).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static));
+
+        // A change to Jellyfin's audio resolver should not disable strmmeta subtitles.
+        if (audioResolver == null || !target.DeclaringType.IsAssignableFrom(audioResolver)
+            || target.ReturnType != typeof(IReadOnlyList<ExternalPathParserResult>))
+        {
+            logger.LogWarning("Unsupported audio resolver. Keeping native external audio discovery");
+            audioResolver = null;
+        }
+
         _subtitleResolver = resolver;
+        _audioResolver = audioResolver;
         _logger = logger;
         patch.Invoke(Activator.CreateInstance(harmony, Owner),
-            new object[] { target, Activator.CreateInstance(method, prefix), null, null, null });
+            new object[] { target, Hook(nameof(Prefix)), audioResolver == null ? null : Hook(nameof(Postfix)), null, null });
+    }
+
+    // Jellyfin 12.1 lists e.g. Film.strm115.strm as an audio candidate for
+    // Film.mkv, but skips .strm when reading external streams. ProbeProvider
+    // otherwise sees a changed audio list and re-probes the video on every scan.
+    private static void Postfix(object __instance, ref IReadOnlyList<ExternalPathParserResult> __result)
+    {
+        if (!_audioResolver.IsInstanceOfType(__instance) || __result.Count == 0)
+            return;
+
+        static bool IsStrm(ExternalPathParserResult file) =>
+            file.Path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase);
+
+        if (__result.Any(IsStrm))
+            __result = __result.Where(file => !IsStrm(file)).ToArray();
     }
 
     private static void Prefix(object __instance, Video __0, ref IDirectoryService __1)
