@@ -12,6 +12,14 @@ namespace StrmTool.Tests;
 
 public class StrmSubtitlePatchTests
 {
+    [Fact]
+    public void EmbeddedHarmonyDoesNotRequireVersionSpecificAssemblyBinding()
+    {
+        var plugin = typeof(Plugin).Assembly;
+        Assert.Contains("StrmTool.0Harmony.dll", plugin.GetManifestResourceNames());
+        Assert.DoesNotContain(plugin.GetReferencedAssemblies(), a => a.Name == "0Harmony");
+    }
+
     // Mirror the inherited method shared by Jellyfin's audio and subtitle resolvers.
     private class Resolver
     {
