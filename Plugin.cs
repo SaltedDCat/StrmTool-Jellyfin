@@ -34,6 +34,7 @@ namespace StrmTool
 
             // 在完全初始化后赋值单例实例
             Instance = this;
+            StrmSubtitlePatch.Install(logger);
         }
 
         private void LogConfiguration()
