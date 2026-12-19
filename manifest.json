@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/SaltedDCat/StrmTool-Jellyfin/main/thumb.png",
     "versions": [
       {
+        "version": "2.7.3.0",
+        "changelog": "Release v2.7.3",
+        "targetAbi": "12.1.0.0",
+        "sourceUrl": "https://github.com/SaltedDCat/StrmTool-Jellyfin/releases/download/v2.7.3/StrmTool_2.7.3.0.zip",
+        "checksum": "dd1d6a32d50824581ae3d4d090dbb9ed",
+        "timestamp": "2026-12-19T01:38:26Z"
+      },
+      {
         "version": "2.7.2.0",
         "changelog": "Release v2.7.2",
         "targetAbi": "12.1.0.0",
