@@ -157,6 +157,55 @@ def check_merged_versions(api, server):
     print("Verified media streams, runtime and separate caches for two merged STRM versions.")
 
 
+def check_external_audio_rescan(api, server):
+    """STRM copies must not invalidate audio discovery on unchanged local episodes."""
+    stem = "/shows/Demo/Season 1/S01E01 - Demo"
+    docker("exec", server, "mkdir", "-p", str(Path(stem).parent))
+    docker("exec", server, "cp", "/tmp/video.mp4", stem + ".mp4")
+    docker("exec", server, "cp", "/media/Preview.strm", stem + ".strm115.strm")
+    api("/Library/VirtualFolders?name=Shows&paths=/shows&collectionType=tvshows&refreshLibrary=false",
+        {"LibraryOptions": {"EnableRealtimeMonitor": False, "EnableInternetProviders": False}})
+
+    def idle_scan():
+        task = next(t for t in json.loads(api("/ScheduledTasks")) if t["Key"] == "RefreshLibrary")
+        return task if task["State"] == "Idle" else None
+
+    def scan():
+        previous = wait_for(idle_scan).get("LastExecutionResult")
+        api("/Library/Refresh", {})
+
+        def finished():
+            result = (idle_scan() or {}).get("LastExecutionResult")
+            return result if result and result != previous else None
+
+        result = wait_for(finished)
+        assert result["Status"] == "Completed", result
+        return result["StartTimeUtc"]
+
+    query = "/Items?Recursive=true&IncludeItemTypes=Episode&Fields=Path,MediaSources,MediaStreams"
+
+    def episode():
+        return next(i for i in json.loads(api(query))["Items"] if i.get("Path") == stem + ".mp4")
+
+    def unchanged():
+        since = scan()
+        saved = json.loads(api(query + "&minDateLastSaved=" + quote(since)))["Items"]
+        assert all(i["Id"] != primary["Id"] for i in saved), "Unchanged video was saved again"
+        assert {s["Id"] for s in episode()["MediaSources"]} == source_ids
+
+    scan()
+    primary = episode()
+    source_ids = {s["Id"] for s in primary["MediaSources"]}
+    assert len(source_ids) == 2
+    unchanged()
+    docker("exec", server, "/usr/lib/jellyfin-ffmpeg/ffmpeg", "-loglevel", "error",
+           "-f", "lavfi", "-i", "sine=frequency=440", "-t", "2", stem + ".ja.flac")
+    scan()
+    assert any(s["Type"] == "Audio" and s["IsExternal"] for s in episode()["MediaStreams"])
+    unchanged()
+    print("Verified stable STRM versions and discovery of a new external audio track on rescan.")
+
+
 def run(server, files, repository):
     def address():
         return "http://" + docker("port", server, "8096/tcp").splitlines()[0]
@@ -224,11 +273,16 @@ def run(server, files, repository):
         api("/Library/VirtualFolders?name=Tests&paths=/media&collectionType=movies&refreshLibrary=true",
             {"LibraryOptions": {"EnableTrickplayImageExtraction": False, "SaveTrickplayWithMedia": False}})
 
-        def scanned():
-            items = json.loads(api("/Items?Recursive=true&IncludeItemTypes=Movie&Fields=Path,Trickplay"))["Items"]
-            return {i["Path"]: i for i in items} if len(items) == 2 else None
+        def preview_with_subtitles():
+            # The item can appear in /Items before its external streams are saved.
+            items = json.loads(api("/Items?Recursive=true&IncludeItemTypes=Movie&Fields=Path,Trickplay,MediaStreams"))["Items"]
+            found = {i["Path"]: i for i in items}
+            preview = found.get("/media/Preview.strm", {})
+            if (len(items) == 2 and preview.get("Trickplay")
+                    and any(s["Type"] == "Subtitle" and s["IsExternal"] for s in preview.get("MediaStreams", []))):
+                return found
 
-        movies = wait_for(scanned)
+        movies = wait_for(preview_with_subtitles)
         assert not movies["/media/NoPreviews.strm"].get("Trickplay")
         item = movies["/media/Preview.strm"]
         source_id = item["Id"].replace("-", "")
@@ -262,6 +316,7 @@ def run(server, files, repository):
         print("Verified strmmeta subtitle discovery and subtitle delivery.", flush=True)
         check_replacement(api, server, layout + "/0.jpg", (path / "0.jpg").read_bytes())
         check_merged_versions(api, server)
+        check_external_audio_rescan(api, server)
         print("Verified active plugin, remote playback source, manifest, HLS playlist and JPEG bytes.")
 
 
