@@ -16,11 +16,13 @@ function setup() {
     const inputs = [...html.matchAll(/<(?:input|textarea)\b[^>]*id="([^"]+)"/g)].map(m => elements[m[1]]);
     elements.configPage.querySelector = selector => elements[selector.slice(1)];
     elements.configPage.querySelectorAll = () => inputs;
-    const requests = [], updates = [], listeners = {};
+    const requests = [], updates = [], statusRequests = [], listeners = {};
     const context = {
         document: { readyState: 'complete', hidden: false, querySelector: selector => elements[selector.slice(1)], documentElement: { getAttribute: () => 'en' }, addEventListener: (event, handler) => { listeners[event] = handler; } },
         window: {}, navigator: { language: 'en' }, setTimeout() {}, clearTimeout() {},
         ApiClient: {
+            getUrl: route => route,
+            getJSON: route => new Promise((resolve, reject) => statusRequests.push({ route, resolve, reject })),
             getPluginConfiguration: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
             updatePluginConfiguration: (_, config) => new Promise((resolve, reject) => updates.push({ config, resolve, reject }))
         }
@@ -28,7 +30,7 @@ function setup() {
     vm.createContext(context);
     vm.runInContext(script, context);
     const edit = (id, value) => { elements[id].value = value; for (const handler of elements[id].listeners.input ?? []) handler.call(elements[id]); };
-    return { context, elements, requests, updates, listeners, edit };
+    return { context, elements, requests, updates, statusRequests, listeners, edit };
 }
 test('load failure blocks writes and supports retry', async () => {
     const s = setup(); s.requests[0].reject(new Error('offline')); await flush();
@@ -115,4 +117,20 @@ test('domain restriction defaults, validation, persistence and reset', async () 
     s.context.saveConfig();
     assert.equal(s.updates[1].config.RestrictStrmDomains, true);
     assert.equal(s.updates[1].config.AllowedStrmDomains.length, 0);
+});
+
+test('patch status reports each feature and distinguishes API failures', async () => {
+    const s = setup();
+    assert.equal(s.statusRequests[0].route, 'StrmTool/PatchStatus');
+    s.statusRequests[0].resolve({ SubtitleStatus: 'Enabled', AudioStatus: 'UnsupportedAudio', HarmonyVersion: '2.4.3.0' });
+    await flush();
+    assert.equal(s.elements.patchStatusDetails.hidden, false);
+    assert.equal(s.elements.subtitlePatchStatus.textContent, 'Enabled');
+    assert.match(s.elements.audioPatchStatus.textContent, /incompatible/);
+    assert.equal(s.elements.harmonyVersion.textContent, '2.4.3.0');
+    s.context.loadPatchStatus();
+    s.statusRequests[1].reject(new Error('HTTP 403'));
+    await flush();
+    assert.equal(s.elements.patchStatusDetails.hidden, true);
+    assert.match(s.elements.patchStatusMessage.textContent, /Could not read/);
 });

@@ -241,6 +241,16 @@ def run(server, files, repository):
     plugins = json.loads(api("/Plugins"))
     assert any(p["Name"] == PLUGIN and p["Status"] == "Active" for p in plugins), plugins
 
+    status = json.loads(api("/StrmTool/PatchStatus"))
+    assert status["SubtitleStatus"] == status["AudioStatus"] == "Enabled", status
+    assert status["HarmonyVersion"], status
+    try:
+        urlopen(base + "/StrmTool/PatchStatus", timeout=30).close()
+    except HTTPError as error:
+        assert error.code == 401, error
+    else:
+        raise AssertionError("Anonymous request could read patch status")
+
     config_url = f"/Plugins/{GUID}/Configuration"
     config = json.loads(api(config_url))
     assert config["RestrictStrmDomains"]

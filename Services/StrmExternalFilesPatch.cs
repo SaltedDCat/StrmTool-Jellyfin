@@ -21,6 +21,9 @@ internal static class StrmExternalFilesPatch
     private static Type _audioResolver;
     private static ILogger _logger;
 
+    private static volatile PatchStatus _status = new("Pending", "Pending", null);
+    internal static PatchStatus Status => _status;
+
     public static void Install(ILogger logger)
     {
         try
@@ -28,12 +31,17 @@ internal static class StrmExternalFilesPatch
             var resolver = Type.GetType("MediaBrowser.Providers.MediaInfo.SubtitleResolver, MediaBrowser.Providers", true);
             var audio = resolver.Assembly.GetType("MediaBrowser.Providers.MediaInfo.AudioResolver");
             Apply(resolver, audio, logger);
+            _status = new PatchStatus("Enabled", _audioResolver != null ? "Enabled" : "UnsupportedAudio",
+                HarmonyAssembly.Value.GetName().Version?.ToString());
             logger.LogInformation("Enabled strmmeta subtitle discovery");
             if (_audioResolver != null)
                 logger.LogInformation("Enabled STRM exclusion from video external audio discovery");
         }
         catch (Exception ex)
         {
+            var reason = !HarmonyAssembly.IsValueCreated ? "InitializationFailed" : "PatchFailed";
+            _status = new PatchStatus(reason, reason, HarmonyAssembly.IsValueCreated
+                ? HarmonyAssembly.Value.GetName().Version?.ToString() : null);
             logger.LogWarning(ex, "Could not patch video external file discovery. Native scanning remains available");
         }
     }

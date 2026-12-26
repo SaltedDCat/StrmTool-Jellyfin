@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Lib.Harmony" Version="2.4.3" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="compile;runtime" />
     <EmbeddedResource Include="$(PkgLib_Harmony)/lib/net10.0/0Harmony.dll" LogicalName="StrmTool.0Harmony.dll" />
     <EmbeddedResource Include="$(PkgLib_Harmony)/LICENSE" LogicalName="StrmTool.Harmony.LICENSE" />
