@@ -159,13 +159,6 @@ def check_merged_versions(api, server):
 
 def check_external_audio_rescan(api, server):
     """STRM copies must not invalidate audio discovery on unchanged local episodes."""
-    stem = "/shows/Demo/Season 1/S01E01 - Demo"
-    docker("exec", server, "mkdir", "-p", str(Path(stem).parent))
-    docker("exec", server, "cp", "/tmp/video.mp4", stem + ".mp4")
-    docker("exec", server, "cp", "/media/Preview.strm", stem + ".strm115.strm")
-    api("/Library/VirtualFolders?name=Shows&paths=/shows&collectionType=tvshows&refreshLibrary=false",
-        {"LibraryOptions": {"EnableRealtimeMonitor": False, "EnableInternetProviders": False}})
-
     def idle_scan():
         task = next(t for t in json.loads(api("/ScheduledTasks")) if t["Key"] == "RefreshLibrary")
         return task if task["State"] == "Idle" else None
@@ -182,6 +175,11 @@ def check_external_audio_rescan(api, server):
         assert result["Status"] == "Completed", result
         return result["StartTimeUtc"]
 
+    wait_for(idle_scan)
+    stem = "/shows/Demo/Season 1/S01E01 - Demo"
+    docker("exec", server, "mkdir", "-p", str(Path(stem).parent))
+    docker("exec", server, "cp", "/tmp/video.mp4", stem + ".mp4")
+    docker("exec", server, "cp", "/media/Preview.strm", stem + ".strm115.strm")
     query = "/Items?Recursive=true&IncludeItemTypes=Episode&Fields=Path,MediaSources,MediaStreams"
 
     def episode():
@@ -256,6 +254,11 @@ def run(server, files, repository):
     assert config["RestrictStrmDomains"]
     config["AllowedStrmDomains"] = ["localhost"]
     api(config_url, config)
+
+    # Create the TV library before the movie tests schedule scans and extraction.
+    docker("exec", server, "mkdir", "-p", "/shows")
+    api("/Library/VirtualFolders?name=Shows&paths=/shows&collectionType=tvshows&refreshLibrary=false",
+        {"LibraryOptions": {"EnableRealtimeMonitor": False, "EnableInternetProviders": False}})
 
     print("Creating remote video, STRM and native Jellyfin tile sheets", flush=True)
     layout = "/media/Preview.trickplay/160 - 2x2"
