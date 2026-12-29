@@ -215,14 +215,16 @@ namespace StrmTool
                     return result;
                 }
 
+                // Keep the STRM target for playback and cache identity. Only the encoder input changes.
+                var probePath = StrmPathHelper.FindLocalProbeSource(item.Path, _logger) ?? strmContent;
                 var isAudio = item.MediaType == MediaType.Audio;
                 var mediaInfo = await _mediaEncoder.GetMediaInfo(
                     new MediaInfoRequest
                     {
                         MediaSource = new MediaSourceInfo
                         {
-                            Path = strmContent,
-                            Protocol = StrmPathHelper.GetProtocolFromPath(strmContent),
+                            Path = probePath,
+                            Protocol = StrmPathHelper.GetProtocolFromPath(probePath),
                         },
                         MediaType = isAudio ? DlnaProfileType.Audio : DlnaProfileType.Video,
                         ExtractChapters = false,

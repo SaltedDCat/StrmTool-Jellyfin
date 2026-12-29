@@ -4,7 +4,7 @@
 
 **StrmTool** 是一款专为 Jellyfin 打造的 `.strm` 媒体增强插件。它通过预提取媒体技术信息（视频编码、分辨率、HDR、音轨、字幕等）、本地持久化缓存、元数据防重置保护以及 `.strm` 音乐直连播放支持，大幅提升网盘/远程流媒体的媒体库展示效果与点播起播速度。
 
-> **当前版本**：`v2.7.5`（适用 **Jellyfin 12.1.0** / .NET 10；如果你使用的是 Emby，请前往 [StrmTool for Emby](https://github.com/jinlin-teck/StrmTool)）
+> **当前版本**：`v2.7.6`（适用 **Jellyfin 12.1.0** / .NET 10；如果你使用的是 Emby，请前往 [StrmTool for Emby](https://github.com/jinlin-teck/StrmTool)）
 >
 > **推荐搭配**：如果你还需要从 OpenList / Alist 网盘批量生成 `.strm` 文件，推荐搭配本人的另一个开源项目 [openlist-strm](https://github.com/jinlin-teck/openlist-strm)（带 WebUI 的轻量级 `.strm` 生成服务），在 Jellyfin 上获得完整的流媒体播放体验。
 
@@ -13,6 +13,7 @@
 ## ✨ 核心功能
 
 ### 1. 🚀 媒体信息预提取与极速起播
+- **优先分析本地原片**。提取 `影片.strm115.strm` 的媒体信息时，插件读取 `strmmeta/影片.strm115.strm-nyameta` 中的 `source_name`，只查找同目录原片。原片或元数据不可用时按原 STRM 目标探测。播放地址和域名限制保持不变。搜索日志中的 `nyameta` 可查看命中和回退原因，元数据缺失记录在 Debug 级别。
 - **避免重复扫描本地视频**。例如 `影片.mkv` 旁有 `影片.strm115.strm` 时，插件会在 Jellyfin 检查视频外挂音轨时排除 `.strm`，避免文件未变时反复探测原片。保留原有文件名、版本和真正的外挂音轨，无需额外配置。
 - **入库即提取**：新 `.strm` 文件入库后自动在后台提取音视频编码、分辨率、帧率、码率、音频通道及内封/外挂字幕，详情页立即展示完整的媒体规格标签（如 `4K`、`HEVC`、`Dolby Vision`、`Atmos`）。
 - **起播免重复探测**（参考 [Jellyfin-FastSTRM](https://github.com/mmyysnd/Jellyfin-FastSTRM)）：视频和音频起播时，插件读取 `.strm` 中首个非空、非注释目标。若它与库内 `ShortcutPath` 完全一致、时长大于零且存在对应的内嵌视频流或音频流，插件会跳过 Jellyfin 的重复远程探测。换链、信息不全或流查询失败时保留原生探测。域名限制仍然生效。
@@ -58,7 +59,7 @@
 
 ## 📦 安装方法
 
-> ⚠️ **版本要求**：当前版本（`v2.7.5`）专为 **Jellyfin 12.1.0**（基于 .NET 10）构建，不兼容 Jellyfin 10.11.x 或更早版本。请根据你的 Jellyfin 服务端版本下载对应版本的插件。
+> ⚠️ **版本要求**：当前版本（`v2.7.6`）专为 **Jellyfin 12.1.0**（基于 .NET 10）构建，不兼容 Jellyfin 10.11.x 或更早版本。请根据你的 Jellyfin 服务端版本下载对应版本的插件。
 
 > **从 v2.7.3 升级到 v2.7.4 时，请重启 Jellyfin 进程。** Docker 用户请重启容器。控制台的重启操作可能保留旧版补丁，即使插件已显示为 `Active`。在本次启动日志中查找 `Enabled STRM exclusion from video external audio discovery`，确认已启用过滤后再扫描媒体库。
 

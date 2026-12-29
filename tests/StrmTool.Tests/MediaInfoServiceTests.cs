@@ -24,6 +24,59 @@ namespace StrmTool.Tests;
 public sealed partial class MediaInfoServiceTests
 {
     [Theory]
+    [InlineData("""{"source_name":"原片.mkv","source_path":"/other/wrong.mkv"}""", true)]
+    [InlineData("""{"source_path":"/other/原片.mkv"}""", true)]
+    [InlineData("""{"source_name":"missing.mkv"}""", false)]
+    [InlineData("""{"source_name":"strmmeta/../原片.mkv"}""", false)]
+    [InlineData("""{"source_name":"影片.strm115.strm"}""", false)]
+    [InlineData("{}", false)]
+    [InlineData("{", false)]
+    [InlineData(null, false)]
+    public async Task NyametaChangesOnlyEncoderInput(string metadata, bool local)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            const string target = "https://media.example/movie";
+            var path = Path.Combine(folder.FullName, "影片.strm115.strm");
+            var source = Path.Combine(folder.FullName, "原片.mkv");
+            File.WriteAllText(path, target);
+            File.WriteAllText(source, "media");
+            if (metadata != null)
+                File.WriteAllText(Path.Combine(folder.CreateSubdirectory("strmmeta").FullName, "影片.strm115.strm-nyameta"), metadata);
+
+            var requests = new List<MediaSourceInfo>();
+            var encoder = Proxy<IMediaEncoder>((method, args) =>
+            {
+                requests.Add(((MediaInfoRequest)args[0]).MediaSource);
+                return Task.FromResult(new MediaInfo
+                {
+                    MediaStreams = new List<MediaStream> { new() { Type = MediaStreamType.Video, Codec = "hevc" } }
+                });
+            });
+            var repository = Proxy<IMediaStreamRepository>((method, args) => null);
+            var service = new StrmMediaInfoService(null, encoder, repository, NullLogger.Instance,
+                () => new PluginConfiguration { AllowedStrmDomains = new[] { "media.example" } });
+            var item = new TestVideo { Id = Guid.NewGuid(), Path = path, Streams = new List<MediaStream>() };
+
+            var result = await service.ProbeMediaStreamsAsync(item, CancellationToken.None);
+
+            var request = Assert.Single(requests);
+            Assert.Equal(local ? source : target, request.Path);
+            Assert.Equal(local ? MediaProtocol.File : MediaProtocol.Http, request.Protocol);
+            Assert.True(result.Success);
+            Assert.Equal(target, result.TargetPath);
+            Assert.Equal(target, item.ShortcutPath);
+            var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(target));
+            Assert.Equal(Convert.ToHexString(hash), result.StrmContentHash);
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    }
+
+    [Theory]
     [InlineData("https://media.example/movie", "", false)]
     [InlineData("https://media.example:8443/movie?token=1", "MEDIA.EXAMPLE", true)]
     [InlineData("https://child.media.example/movie", "media.example", false)]

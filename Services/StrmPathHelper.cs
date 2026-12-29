@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
@@ -101,6 +102,68 @@ namespace StrmTool
 
             return config.AllowedStrmDomains?.Any(domain =>
                 string.Equals(domain?.Trim().TrimEnd('.'), host, StringComparison.OrdinalIgnoreCase)) == true;
+        }
+
+        // Only use a sibling file. The absolute source_path may refer to a different mount.
+        internal static string FindLocalProbeSource(string strmPath, ILogger logger)
+        {
+            var folder = Path.GetDirectoryName(strmPath) ?? string.Empty;
+            var metaDir = Path.Combine(folder, "strmmeta");
+            var meta = new FileInfo(Path.Combine(metaDir, Path.GetFileNameWithoutExtension(strmPath) + ".strm-nyameta"));
+            try
+            {
+                if (new DirectoryInfo(metaDir).LinkTarget != null || meta.LinkTarget != null)
+                {
+                    logger.LogWarning("Skipping linked nyameta {Meta}, using STRM target", meta.FullName);
+                    return null;
+                }
+
+                if (!meta.Exists)
+                {
+                    logger.LogDebug("No nyameta at {Meta}, using STRM target", meta.FullName);
+                    return null;
+                }
+
+                if (meta.Length > 1024 * 1024)
+                {
+                    logger.LogWarning("Oversized nyameta {Meta}, using STRM target", meta.FullName);
+                    return null;
+                }
+
+                using var stream = meta.OpenRead();
+                using var document = JsonDocument.Parse(stream);
+                var root = document.RootElement;
+                string name = null;
+                if (root.ValueKind == JsonValueKind.Object)
+                {
+                    if (root.TryGetProperty("source_name", out var source) && source.ValueKind == JsonValueKind.String)
+                        name = source.GetString();
+                    else if (root.TryGetProperty("source_path", out var path) && path.ValueKind == JsonValueKind.String)
+                        name = Path.GetFileName(path.GetString().Replace('\\', '/'));
+                }
+
+                if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.Any(char.IsControl) ||
+                    name.IndexOfAny(['/', '\\', ':']) >= 0 || name.EndsWith(".strm", StringComparison.OrdinalIgnoreCase))
+                {
+                    logger.LogWarning("Invalid source name in nyameta {Meta}, using STRM target", meta.FullName);
+                    return null;
+                }
+
+                var file = new FileInfo(Path.Combine(folder, name));
+                if (!file.Exists || file.LinkTarget != null)
+                {
+                    logger.LogWarning("Missing or linked nyameta source {Source} for {Strm}, using STRM target", file.FullName, strmPath);
+                    return null;
+                }
+
+                logger.LogInformation("Probing local nyameta source {Source} for {Strm}", file.FullName, strmPath);
+                return file.FullName;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or System.Security.SecurityException)
+            {
+                logger.LogWarning(ex, "Cannot read nyameta {Meta}, using STRM target", meta.FullName);
+                return null;
+            }
         }
 
         private static bool IsSeparator(char c) => c == '/' || c == '\\';
